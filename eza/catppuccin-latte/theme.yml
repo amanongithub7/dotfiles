@@ -1,104 +1,102 @@
-# catppuccin-latte
-
 colourful: true
 
 filekinds:
-  normal: { foreground: "#5C5F77" }
-  directory: { foreground: "#1E66F5" }
-  symlink: { foreground: "#04A5E5" }
-  pipe: { foreground: "#8C8FA1" }
-  block_device: { foreground: "#E64553" }
-  char_device: { foreground: "#E64553" }
-  socket: { foreground: "#ACB0BE" }
-  special: { foreground: "#8839EF" }
-  executable: { foreground: "#40A02B" }
-  mount_point: { foreground: "#209FB5" }
+  normal: { foreground: "#4c4f69" }
+  directory: { foreground: "#1e66f5" }
+  symlink: { foreground: "#179299" }
+  pipe: { foreground: "#5c5f77" }
+  block_device: { foreground: "#df8e1d" }
+  char_device: { foreground: "#df8e1d" }
+  socket: { foreground: "#5c5f77" }
+  special: { foreground: "#ea76cb" }
+  executable: { foreground: "#40a02b" }
+  mount_point: { foreground: "#2d9fa8" }
 
 perms:
-  user_read: { foreground: "#4C4F69" }
-  user_write: { foreground: "#DF8E1D" }
-  user_execute_file: { foreground: "#40A02B" }
-  user_execute_other: { foreground: "#40A02B" }
-  group_read: { foreground: "#5C5F77" }
-  group_write: { foreground: "#DF8E1D" }
-  group_execute: { foreground: "#40A02B" }
-  other_read: { foreground: "#6C6F85" }
-  other_write: { foreground: "#DF8E1D" }
-  other_execute: { foreground: "#40A02B" }
-  special_user_file: { foreground: "#8839EF" }
-  special_other: { foreground: "#ACB0BE" }
-  attribute: { foreground: "#6C6F85" }
+  user_read: { foreground: "#179299" }
+  user_write: { foreground: "#ea76cb" }
+  user_execute_file: { foreground: "#40a02b" }
+  user_execute_other: { foreground: "#40a02b" }
+  group_read: { foreground: "#179299" }
+  group_write: { foreground: "#df8e1d" }
+  group_execute: { foreground: "#40a02b" }
+  other_read: { foreground: "#179299" }
+  other_write: { foreground: "#fe85d8" }
+  other_execute: { foreground: "#40a02b" }
+  special_user_file: { foreground: "#fe85d8" }
+  special_other: { foreground: "#de293e" }
+  attribute: { foreground: "#575a73" }
 
 size:
-  major: { foreground: "#6C6F85" }
-  minor: { foreground: "#04A5E5" }
-  number_byte: { foreground: "#4C4F69" }
-  number_kilo: { foreground: "#5C5F77" }
-  number_mega: { foreground: "#1E66F5" }
-  number_giga: { foreground: "#8839EF" }
-  number_huge: { foreground: "#8839EF" }
-  unit_byte: { foreground: "#6C6F85" }
-  unit_kilo: { foreground: "#1E66F5" }
-  unit_mega: { foreground: "#8839EF" }
-  unit_giga: { foreground: "#8839EF" }
-  unit_huge: { foreground: "#209FB5" }
+  major: { foreground: "#179299" }
+  minor: { foreground: "#ea76cb" }
+  number_byte: { foreground: "#acb0be" }
+  number_kilo: { foreground: "#179299" }
+  number_mega: { foreground: "#179299" }
+  number_giga: { foreground: "#df8e1d" }
+  number_huge: { foreground: "#fe85d8" }
+  unit_byte: { foreground: "#acb0be" }
+  unit_kilo: { foreground: "#179299" }
+  unit_mega: { foreground: "#179299" }
+  unit_giga: { foreground: "#df8e1d" }
+  unit_huge: { foreground: "#fe85d8" }
 
 users:
-  user_you: { foreground: "#4C4F69" }
-  user_root: { foreground: "#D20F39" }
-  user_other: { foreground: "#8839EF" }
-  group_yours: { foreground: "#5C5F77" }
-  group_other: { foreground: "#8C8FA1" }
-  group_root: { foreground: "#D20F39" }
+  user_you: { foreground: "#456eff" }
+  user_root: { foreground: "#ea76cb" }
+  user_other: { foreground: "#179299" }
+  group_yours: { foreground: "#179299" }
+  group_root: { foreground: "#ea76cb" }
+  group_other: { foreground: "#4c4f69" }
 
 links:
-  normal: { foreground: "#04A5E5" }
-  multi_link_file: { foreground: "#209FB5" }
+  normal: { foreground: "#179299" }
+  multi_link_file: { foreground: "#179299" }
 
 git:
-  new: { foreground: "#40A02B" }
-  modified: { foreground: "#DF8E1D" }
-  deleted: { foreground: "#D20F39" }
+  new: { foreground: "#40a02b" }
+  modified: { foreground: "#ea76cb" }
+  deleted: { foreground: "#de293e" }
   renamed: { foreground: "#179299" }
-  typechange: { foreground: "#EA76CB" }
-  ignored: { foreground: "#8C8FA1" }
-  conflicted: { foreground: "#E64553" }
+  typechange: { foreground: "#179299" }
+  ignored: { foreground: "#a0a3b2" }
+  conflicted: { foreground: "#df8e1d" }
 
 git_repo:
-  branch_main: { foreground: "#4C4F69" }
-  branch_other: { foreground: "#8839EF" }
-  git_clean: { foreground: "#40A02B" }
-  git_dirty: { foreground: "#D20F39" }
+  branch_main: { foreground: "#575a73" }
+  branch_other: { foreground: "#2d9fa8" }
+  git_clean: { foreground: "#dfe1e7" }
+  git_dirty: { foreground: "#ea76cb" }
 
 security_context:
-  colon: { foreground: "#8C8FA1" }
-  user: { foreground: "#5C5F77" }
-  role: { foreground: "#8839EF" }
-  typ: { foreground: "#ACB0BE" }
-  range: { foreground: "#8839EF" }
+  colon: { foreground: "#a0a3b2" }
+  user: { foreground: "#575a73" }
+  role: { foreground: "#179299" }
+  typ: { foreground: "#456eff" }
+  range: { foreground: "#ea76cb" }
 
 file_type:
-  image: { foreground: "#DF8E1D" }
-  video: { foreground: "#D20F39" }
-  music: { foreground: "#40A02B" }
-  lossless: { foreground: "#179299" }
-  crypto: { foreground: "#ACB0BE" }
-  document: { foreground: "#4C4F69" }
-  compressed: { foreground: "#EA76CB" }
-  temp: { foreground: "#E64553" }
-  compiled: { foreground: "#209FB5" }
-  build: { foreground: "#ACB0BE" }
-  source: { foreground: "#1E66F5" }
+  image: { foreground: "#179299" }
+  video: { foreground: "#2d9fa8" }
+  music: { foreground: "#49af3d" }
+  lossless: { foreground: "#40a02b" }
+  crypto: { foreground: "#de293e" }
+  document: { foreground: "#acb0be" }
+  compressed: { foreground: "#df8e1d" }
+  temp: { foreground: "#575a73" }
+  compiled: { foreground: "#575a73" }
+  build: { foreground: "#179299" }
+  source: { foreground: "#ea76cb" }
 
-punctuation: { foreground: "#8C8FA1" }
-date: { foreground: "#DF8E1D" }
-inode: { foreground: "#6C6F85" }
-blocks: { foreground: "#7C7F93" }
-header: { foreground: "#4C4F69" }
-octal: { foreground: "#179299" }
-flags: { foreground: "#8839EF" }
+punctuation: { foreground: "#dfe1e7" }
+date: { foreground: "#df8e1d" }
+inode: { foreground: "#575a73" }
+blocks: { foreground: "#575a73" }
+header: { foreground: "#acb0be" }
+octal: { foreground: "#df8e1d" }
+flags: { foreground: "#ea76cb" }
 
-symlink_path: { foreground: "#04A5E5" }
-control_char: { foreground: "#209FB5" }
-broken_symlink: { foreground: "#D20F39" }
-broken_path_overlay: { foreground: "#ACB0BE" }
+symlink_path: { foreground: "#179299" }
+control_char: { foreground: "#df8e1d" }
+broken_symlink: { foreground: "#fe85d8" }
+broken_path_overlay: { foreground: "#fe85d8" }
