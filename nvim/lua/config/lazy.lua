@@ -14,6 +14,21 @@ if not (vim.uv or vim.loop).fs_stat(lazypath) then
 end
 vim.opt.rtp:prepend(lazypath)
 
+-- Which colourscheme LazyVim loads during startup. LazyVim calls
+-- `:colorscheme` itself, so this has to be the real answer rather than a fixed
+-- name: it is resolved from the same state files `theme` writes, and falls
+-- back to Tokyo Night only when the plugin for that family is not installed
+-- yet (LazyVim errors on every startup otherwise, where lua/plugins/theme.lua
+-- would have degraded quietly).
+--
+-- lua/plugins/theme.lua still re-applies on startup and on every appearance
+-- flip, so this is the first word, not the only one.
+local init_theme = require("config.theme-palette")
+local init_colorscheme = init_theme.nvim_scheme()
+if not init_theme.scheme_installed(init_colorscheme) then
+  init_colorscheme = init_theme.mode() == "light" and "tokyonight-day" or "tokyonight-night"
+end
+
 require("lazy").setup({
   root = "~/.config/nvim/lazy.nvim",
   spec = {
@@ -21,7 +36,7 @@ require("lazy").setup({
     {
       "LazyVim/LazyVim",
       opts = {
-        colorscheme = "cyberdream", -- or catppuccin
+        colorscheme = init_colorscheme, -- see lua/plugins/theme.lua
       },
       import = "lazyvim.plugins",
     },
@@ -48,8 +63,8 @@ require("lazy").setup({
   }, -- automatically check for plugin updates
   -- lazy.nvim's manager is a floating window and passes its border to
   -- nvim_open_win explicitly, so 'winborder' does not apply to it: without this
-  -- it draws border = "none". The border colour comes from FloatBorder
-  -- (see lua/plugins/theme.lua).
+  -- it draws border = "none". The border colour comes from FloatBorder, which
+  -- lua/config/theme-highlights.lua re-derives for the active flavour.
   ui = {
     border = "rounded",
   },

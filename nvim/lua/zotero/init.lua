@@ -1,13 +1,13 @@
 -- Zotero integration: citation picker + insert, open PDF (Sioyek), open note.
 -- Bibliography is a Better BibTeX auto-export consumed offline.
--- See nvim/zotero-setup.md for the full plan.
+-- See opencode/guides/zotero.md for the full plan.
 
 local M = {}
 
 local uv = vim.uv or vim.loop
 
 -- Paths ----------------------------------------------------------------------
-local DATA_DIR = vim.fn.expand("~/climate-crisis/research-papers/organization-tools/zotero")
+local DATA_DIR = vim.fn.expand("~/scientific-literature/zotero")
 M.bib_file = DATA_DIR .. "/exports/library.bib"
 M.zotero_db = DATA_DIR .. "/zotero.sqlite"
 
@@ -220,9 +220,9 @@ local function parse_bib(text)
         title = title,
         author = clean(read_field(body, "author")),
         year = year,
-        journal = clean(read_field(body, "journaltitle"))
-          or clean(read_field(body, "journal"))
-          or clean(read_field(body, "booktitle")),
+        journal = clean(read_field(body, "journaltitle")) or clean(read_field(body, "journal")) or clean(
+          read_field(body, "booktitle")
+        ),
         file = clean(read_field(body, "file")),
       }
       entry.text = table.concat({ entry.key, entry.title, entry.author, entry.year }, "  ")
@@ -312,28 +312,46 @@ end
 ---@param citekey string
 ---@return table|nil
 function M.item_data(citekey)
-  local rows = M.query_json(string.format(
-    "select i.key as itemKey, i.itemID as itemID, i.dateAdded as dateAdded, it.typeName as itemType "
-      .. "from items i join itemTypes it on it.itemTypeID=i.itemTypeID "
-      .. "where i.itemID=(select d.itemID from itemData d join itemDataValues v on v.valueID=d.valueID "
-      .. "join fields f on f.fieldID=d.fieldID where f.fieldName='citationKey' and v.value='%s' limit 1)",
-    citekey
-  ))
+  local rows = M.query_json(
+    string.format(
+      "select i.key as itemKey, i.itemID as itemID, i.dateAdded as dateAdded, it.typeName as itemType "
+        .. "from items i join itemTypes it on it.itemTypeID=i.itemTypeID "
+        .. "where i.itemID=(select d.itemID from itemData d join itemDataValues v on v.valueID=d.valueID "
+        .. "join fields f on f.fieldID=d.fieldID where f.fieldName='citationKey' and v.value='%s' limit 1)",
+      citekey
+    )
+  )
   local it = rows[1]
   if not it then
     return nil
   end
 
   local fields = {}
-  for _, r in ipairs(M.query_json(("select f.fieldName as name, v.value as value from itemData d "
-    .. "join itemDataValues v on v.valueID=d.valueID join fields f on f.fieldID=d.fieldID "
-    .. "where d.itemID=%s"):format(it.itemID))) do
+  for _, r in
+    ipairs(
+      M.query_json(
+        (
+          "select f.fieldName as name, v.value as value from itemData d "
+          .. "join itemDataValues v on v.valueID=d.valueID join fields f on f.fieldID=d.fieldID "
+          .. "where d.itemID=%s"
+        ):format(it.itemID)
+      )
+    )
+  do
     fields[r.name] = r.value
   end
 
   local authors = {}
-  for _, r in ipairs(M.query_json(("select c.lastName as last, c.firstName as first from itemCreators ic "
-    .. "join creators c on c.creatorID=ic.creatorID where ic.itemID=%s order by ic.orderIndex"):format(it.itemID))) do
+  for _, r in
+    ipairs(
+      M.query_json(
+        (
+          "select c.lastName as last, c.firstName as first from itemCreators ic "
+          .. "join creators c on c.creatorID=ic.creatorID where ic.itemID=%s order by ic.orderIndex"
+        ):format(it.itemID)
+      )
+    )
+  do
     local name = r.last or ""
     if r.first and r.first ~= "" then
       name = name .. ", " .. r.first
@@ -342,16 +360,27 @@ function M.item_data(citekey)
   end
 
   local tags = {}
-  for _, r in ipairs(M.query_json(("select t.name as name from itemTags it join tags t on t.tagID=it.tagID "
-    .. "where it.itemID=%s"):format(it.itemID))) do
+  for _, r in
+    ipairs(
+      M.query_json(
+        ("select t.name as name from itemTags it join tags t on t.tagID=it.tagID " .. "where it.itemID=%s"):format(
+          it.itemID
+        )
+      )
+    )
+  do
     tags[#tags + 1] = r.name
   end
 
-  local att = M.query_json(("select i2.key as key, att.path as path, "
-    .. "(select v.value from itemData d join itemDataValues v on v.valueID=d.valueID join fields f on f.fieldID=d.fieldID "
-    .. "where d.itemID=att.itemID and f.fieldName='title') as title "
-    .. "from itemAttachments att join items i2 on i2.itemID=att.itemID "
-    .. "where att.parentItemID=%s and att.contentType='application/pdf' limit 1"):format(it.itemID))[1]
+  local att = M.query_json(
+    (
+      "select i2.key as key, att.path as path, "
+      .. "(select v.value from itemData d join itemDataValues v on v.valueID=d.valueID join fields f on f.fieldID=d.fieldID "
+      .. "where d.itemID=att.itemID and f.fieldName='title') as title "
+      .. "from itemAttachments att join items i2 on i2.itemID=att.itemID "
+      .. "where att.parentItemID=%s and att.contentType='application/pdf' limit 1"
+    ):format(it.itemID)
+  )[1]
 
   local pdf_file = ""
   if att then
@@ -381,20 +410,22 @@ end
 ---@param citekey string
 ---@return table[]
 function M.annotations(citekey)
-  return M.query_json(string.format(
-    "select a.type as type, a.text as text, a.comment as comment, a.color as color, "
-      .. "a.pageLabel as page, ai.key as key "
-      .. "from itemAnnotations a "
-      .. "join itemAttachments att on att.itemID=a.parentItemID "
-      .. "join items pi on pi.itemID=att.parentItemID "
-      .. "join itemData d on d.itemID=pi.itemID "
-      .. "join itemDataValues v on v.valueID=d.valueID "
-      .. "join fields f on f.fieldID=d.fieldID "
-      .. "join items ai on ai.itemID=a.itemID "
-      .. "where f.fieldName='citationKey' and v.value='%s' "
-      .. "order by att.itemID, a.sortIndex",
-    citekey
-  ))
+  return M.query_json(
+    string.format(
+      "select a.type as type, a.text as text, a.comment as comment, a.color as color, "
+        .. "a.pageLabel as page, ai.key as key "
+        .. "from itemAnnotations a "
+        .. "join itemAttachments att on att.itemID=a.parentItemID "
+        .. "join items pi on pi.itemID=att.parentItemID "
+        .. "join itemData d on d.itemID=pi.itemID "
+        .. "join itemDataValues v on v.valueID=d.valueID "
+        .. "join fields f on f.fieldID=d.fieldID "
+        .. "join items ai on ai.itemID=a.itemID "
+        .. "where f.fieldName='citationKey' and v.value='%s' "
+        .. "order by att.itemID, a.sortIndex",
+      citekey
+    )
+  )
 end
 
 -- Helpers --------------------------------------------------------------------
@@ -476,6 +507,23 @@ end
 
 ---Open a URL with the system opener.
 ---@param url string
+---Parent Zotero item key for a citekey, regardless of whether it has a PDF.
+---zmap() only covers citekeys that *do* have a PDF attachment, so this is the
+---fallback that still lets a metadata-only item be selected in Zotero.
+---@param citekey string
+---@return string|nil
+function M.item_key(citekey)
+  local rows = M.query_json(
+    (
+      "select i.key as itemKey from items i where i.itemID=(select d.itemID from itemData d "
+      .. "join itemDataValues v on v.valueID=d.valueID join fields f on f.fieldID=d.fieldID "
+      .. "where f.fieldName='citationKey' and v.value='%s' order by i.itemID limit 1)"
+    ):format((citekey:gsub("'", "''")))
+  )
+  local it = rows[1]
+  return it and it.itemKey or nil
+end
+
 local function open_url(url)
   local ok = pcall(vim.ui.open, url)
   if not ok then
@@ -489,14 +537,122 @@ end
 function M.open_pdf(entry)
   local m = M.zmap()[entry.key]
   if m and m.attach and m.attach ~= "" then
+    -- open-pdf requires an ATTACHMENT key: Zotero checks isFileAttachment()
+    -- and silently gives up on a parent item key. Verified against Zotero's
+    -- ZoteroProtocolHandler.mjs (zotero://open-pdf -> OpenExtension).
     open_url("zotero://open-pdf/library/items/" .. m.attach)
     return
   end
-  if m and m.item and m.item ~= "" then
-    open_url("zotero://select/library/items/" .. m.item)
+  -- zmap only knows citekeys that already have a PDF, so this is the common
+  -- case for a metadata-only item (~190 of the picker's 340 entries). There is
+  -- no PDF to open, so select the item in Zotero instead of dead-ending: the
+  -- detail pane is where a PDF would be attached, and the note still opens.
+  local item = M.item_key(entry.key) or (m and m.item)
+  if item and item ~= "" then
+    open_url("zotero://select/library/items/" .. item)
+    vim.notify(
+      ("Zotero: %s has no PDF attachment — selected the item instead.\nAttach a PDF in Zotero to make this open the reader."):format(entry.key),
+      vim.log.levels.INFO
+    )
     return
   end
-  vim.notify("Zotero: no PDF/item found for " .. entry.key, vim.log.levels.WARN)
+  vim.notify("Zotero: no Zotero item found for " .. entry.key, vim.log.levels.WARN)
+end
+
+-- Note editing ---------------------------------------------------------------
+-- `:edit` on a file that already has a swap file raises E325 and asks
+-- "Recover? / Delete? / Quit?" — a question with no UI behind a scheduled
+-- callback or an embedded RPC session, so the whole command fails with
+-- "Vim:E325: ATTENTION" and the note never opens. Both branches below run from
+-- M.pick's confirm via vim.schedule, so the guard has to live here.
+
+---Where Neovim keeps the swap file for `path`.
+---@param path string
+---@return string?
+function M.swap_path(path)
+  local dir = vim.o.directory
+  if dir == "" then
+    return nil
+  end
+  dir = vim.split(dir, ",", { plain = true })[1]
+  dir = vim.fn.expand(dir:gsub("%%$", ""))
+  if vim.fn.isdirectory(dir) == 0 then
+    return nil
+  end
+  if dir:sub(-1) ~= "/" then
+    dir = dir .. "/"
+  end
+  -- Neovim derives the swap name from the path it resolved, so follow symlinks
+  -- before encoding, exactly as swapname() does.
+  local resolved = (vim.uv and vim.uv.fs_realpath(path)) or path
+  return dir .. (resolved:gsub("[/\\]", "%%")) .. ".swp"
+end
+
+---Is `pid` still running? ESRCH is the only answer that means "gone": EPERM
+---means the process exists but belongs to another user, which still counts.
+---@param pid integer
+---@return boolean
+function M.pid_alive(pid)
+  if pid <= 0 then
+    return false
+  end
+  local _, err = vim.uv.kill(pid, 0)
+  return err == nil or not tostring(err):find("ESRCH", 1, true)
+end
+
+---The pid recorded in a swap file header, or nil when it cannot be read. The
+---header is `b0VIM <version>\0` (12 bytes), then a 4-byte NUL padding word, then
+---an 8-byte write timestamp, then the pid as a little-endian uint32 at offset 24.
+---All of those middle fields are NUL bytes, so the pid cannot be matched as text
+---and has to be decoded from its bytes.
+---@param swap string
+---@return integer?
+function M.swap_pid(swap)
+  local f = io.open(swap, "rb")
+  if not f then
+    return nil
+  end
+  local raw = f:read(64) or ""
+  f:close()
+  if #raw < 28 then
+    return nil
+  end
+  local pid
+  if string.unpack then
+    pid = (string.unpack("<I4", raw, 25))
+  else
+    local a, b, c, d = raw:byte(25, 28)
+    pid = a + b * 256 + c * 65536 + d * 16777216
+  end
+  return pid > 0 and pid or nil
+end
+
+---Open a note without ever tripping the interactive swap prompt.
+---
+---A swap left behind by a process that has since died is stale, so it is
+---removed and the note opens normally. A swap whose writer is still running
+---is not ours to delete: warn, and open the note with `noswapfile` so the user
+---still gets their note and learns which session is holding it.
+---@param path string
+function M.edit_note(path)
+  local swap = M.swap_path(path)
+  if swap and vim.fn.filereadable(swap) == 1 then
+    local pid = M.swap_pid(swap)
+    if pid and M.pid_alive(pid) then
+      vim.notify(
+        ("Zotero: this note is already open in another Neovim (pid %d), so it is shown without a swap file.\nSaves from that session can overwrite yours — close it first if that is not what you want.\n%s"):format(
+          pid,
+          swap
+        ),
+        vim.log.levels.WARN
+      )
+      vim.cmd("noswapfile edit " .. vim.fn.fnameescape(path))
+      return
+    end
+    -- Holder is gone (or unknowable): the swap is stale, so clear it.
+    vim.fn.delete(swap)
+  end
+  vim.cmd.edit(vim.fn.fnameescape(path))
 end
 
 ---@param entry table
@@ -506,7 +662,7 @@ function M.open_note(entry)
     vim.notify("Zotero: no note found for " .. entry.key, vim.log.levels.WARN)
     return
   end
-  vim.cmd.edit(vim.fn.fnameescape(path))
+  M.edit_note(path)
 end
 
 ---Open the note for an entry, creating a fresh one if it doesn't exist.
@@ -514,7 +670,7 @@ end
 function M.open_or_create_note(entry)
   local path = M.resolve_note(entry.key)
   if path then
-    vim.cmd.edit(vim.fn.fnameescape(path))
+    M.edit_note(path)
   else
     M.create_note(entry.key)
   end
@@ -526,7 +682,7 @@ function M.copy_key(key)
 end
 
 -- Picker ---------------------------------------------------------------------
----@param opts? { action?: "insert"|"pdf"|"note"|"yank" }
+---@param opts? { action?: "both"|"pdf"|"note"|"insert" }
 function M.pick(opts)
   opts = opts or {}
   local entries = M.entries()
@@ -537,30 +693,33 @@ function M.pick(opts)
   -- What <CR> does depends on why the picker was opened, so say so, both in the
   -- footer and in each binding's desc (which is also what `?` shows).
   local enter = ({
-    pdf = "open in Zotero",
+    pdf = "open PDF",
     note = "open/create note",
-    yank = "yank citekey",
-  })[opts.action or "insert"] or "insert citation"
+    insert = "insert citation",
+  })[opts.action or "both"] or "PDF + note"
   local key_desc = {
-    o = "Open PDF",
+    p = "Open PDF",
     n = "Open/create note",
-    y = "Yank citekey",
+    c = "Insert citation",
   }
   local footer = {}
   for _, chunk in ipairs({
-    { " o ", "SnacksFooterKey" },
-    { " open PDF ", "SnacksFooterDesc" },
+    { " p ", "SnacksFooterKey" },
+    { " PDF ", "SnacksFooterDesc" },
     { " n ", "SnacksFooterKey" },
     { " note ", "SnacksFooterDesc" },
-    { " y ", "SnacksFooterKey" },
-    { " yank key ", "SnacksFooterDesc" },
+    { " c ", "SnacksFooterKey" },
+    { " cite ", "SnacksFooterDesc" },
     { " <CR> ", "SnacksFooterKey" },
     { " " .. enter .. " ", "SnacksFooterDesc" },
   }) do
     footer[#footer + 1] = chunk
   end
+  -- <CR> opens the PDF in Zotero *and* the note buffer here; p/n/c narrow it
+  -- to one action. Each picker action closes first so the note buffer replaces
+  -- the picker rather than being hidden behind it.
   Snacks.picker({
-    title = "Zotero Citations · o PDF · n note · y yank",
+    title = "Zotero Citations · p PDF · n note · c cite",
     items = entries,
     preview = "none",
     confirm = function(picker, item)
@@ -572,22 +731,35 @@ function M.pick(opts)
         M.open_pdf(item)
       elseif opts.action == "note" then
         M.open_or_create_note(item)
-      elseif opts.action == "yank" then
-        M.copy_key(item.key)
-      else
+      elseif opts.action == "insert" then
         M.insert(item)
+      else
+        M.open_pdf(item)
+        vim.schedule(function()
+          M.open_or_create_note(item)
+        end)
       end
     end,
     actions = {
-      zotero_insert = function(_, item)
+      zotero_both = function(picker, item)
         if item then
+          picker:close()
+          M.open_pdf(item)
+          vim.schedule(function()
+            M.open_or_create_note(item)
+          end)
+        end
+      end,
+      zotero_insert = function(picker, item)
+        if item then
+          picker:close()
           M.insert(item)
         end
       end,
       zotero_pdf = function(picker, item)
         if item then
-          M.open_pdf(item)
           picker:close()
+          M.open_pdf(item)
         end
       end,
       zotero_note = function(picker, item)
@@ -598,40 +770,43 @@ function M.pick(opts)
           end)
         end
       end,
-      zotero_yank = function(picker, item)
-        if item then
-          M.copy_key(item.key)
-          picker:close()
-        end
-      end,
     },
     win = {
       input = {
         footer = footer,
         keys = {
           -- plain letters in normal mode (insert mode still types for search)
-          ["o"] = { "zotero_pdf", mode = "n", desc = key_desc.o },
+          ["p"] = { "zotero_pdf", mode = "n", desc = key_desc.p },
           ["n"] = { "zotero_note", mode = "n", desc = key_desc.n },
-          ["y"] = { "zotero_yank", mode = "n", desc = key_desc.y },
+          ["c"] = { "zotero_insert", mode = "n", desc = key_desc.c },
         },
       },
       list = {
         keys = {
-          ["o"] = { "zotero_pdf", desc = key_desc.o },
+          ["p"] = { "zotero_pdf", desc = key_desc.p },
           ["n"] = { "zotero_note", desc = key_desc.n },
-          ["y"] = { "zotero_yank", desc = key_desc.y },
+          ["c"] = { "zotero_insert", desc = key_desc.c },
         },
       },
     },
+    -- Title first, citekey last. Snacks searches the *rendered* row, so the
+    -- order here is also the match order: a title hit beats a citekey hit.
     format = function(item)
+      local row = {
+        { item.title ~= "" and item.title or item.key, "Title" },
+      }
       local a = item.author ~= "" and (" — " .. item.author) or ""
       local y = item.year ~= "" and (" (" .. item.year .. ")") or ""
-      return {
-        { item.key, "Title" },
-        { "  " },
-        { item.title, "Comment" },
-        { a .. y, "Comment" },
-      }
+      if a ~= "" or y ~= "" then
+        row[#row + 1] = { a .. y, "Comment" }
+      end
+      if item.journal and item.journal ~= "" then
+        row[#row + 1] = { " · " .. item.journal, "Comment" }
+      end
+      if item.title ~= "" then
+        row[#row + 1] = { "  " .. item.key, "Comment" }
+      end
+      return row
     end,
   })
 end
@@ -779,9 +954,8 @@ function M.guide()
   add(" ANNOTATION COLORS")
   add("")
   for _, c in ipairs(M.annotation_colors) do
-    local row = add(
-      "   " .. SWATCH .. "  " .. c.hex .. "  " .. pad(c.name, name_w) .. "  " .. c.heading .. "  " .. c.emoji
-    )
+    local row =
+      add("   " .. SWATCH .. "  " .. c.hex .. "  " .. pad(c.name, name_w) .. "  " .. c.heading .. "  " .. c.emoji)
     swatches[#swatches + 1] = { row = row, col = 3, name = c.name, hex = c.hex }
   end
   add("")
@@ -969,13 +1143,15 @@ function M.merge_persist(new_text, old_text)
   for id, body in old_text:gmatch('{%% persist "([^"]+)" %%}(.-){%% endpersist %%}') do
     old[id] = body
   end
-  return (new_text:gsub('({%% persist "([^"]+)" %%})(.-)({%% endpersist %%})', function(a, id, default, b)
-    local prev = old[id]
-    if prev and prev:match("%S") then
-      return a .. prev .. b
-    end
-    return a .. default .. b
-  end))
+  return (
+    new_text:gsub('({%% persist "([^"]+)" %%})(.-)({%% endpersist %%})', function(a, id, default, b)
+      local prev = old[id]
+      if prev and prev:match("%S") then
+        return a .. prev .. b
+      end
+      return a .. default .. b
+    end)
+  )
 end
 
 ---@param name string
@@ -1055,11 +1231,7 @@ function M.refresh_annotations(buf)
   if not d then
     return
   end
-  local section = vim.split(
-    M.render_annotations(M.annotations(key), pdf_uri(d)),
-    "\n",
-    { plain = true }
-  )
+  local section = vim.split(M.render_annotations(M.annotations(key), pdf_uri(d)), "\n", { plain = true })
   local mid = {}
   for i = start_i + 1, end_i - 1 do
     mid[#mid + 1] = lines[i]
@@ -1091,11 +1263,7 @@ function M.insert_annotations()
     return
   end
   local d = M.item_data(key)
-  local section = vim.split(
-    M.render_annotations(annots, d and pdf_uri(d) or ""),
-    "\n",
-    { plain = true }
-  )
+  local section = vim.split(M.render_annotations(annots, d and pdf_uri(d) or ""), "\n", { plain = true })
   local line = vim.api.nvim_win_get_cursor(0)[1]
   vim.api.nvim_buf_set_lines(0, line, line, false, section)
 end
@@ -1154,8 +1322,16 @@ function M.ask_opencode(question)
   -- new-window runs its shell-command via sh, so the seed message needs escaping
   local cli = "opencode --agent paper " .. vim.fn.shellescape(msg)
   local out = vim.fn.system({
-    "tmux", "new-window", "-P", "-F", "#{pane_id}",
-    "-c", vault, "-n", name, cli,
+    "tmux",
+    "new-window",
+    "-P",
+    "-F",
+    "#{pane_id}",
+    "-c",
+    vault,
+    "-n",
+    name,
+    cli,
   })
   if vim.v.shell_error ~= 0 then
     vim.notify("Zotero: tmux new-window failed:\n" .. vim.trim(out), vim.log.levels.ERROR)

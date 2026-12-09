@@ -216,18 +216,15 @@ vim.api.nvim_create_autocmd("FileType", {
 -- Per-agent-mode colors for the opencode footer badge (cycle modes with <leader>om).
 -- build/plan have dedicated highlight groups; every other agent (chat, custom)
 -- shares OpencodeAgentCustom. The plugin defines them with `default = true`, so
--- our values win. Backgrounds come from the active cyberdream palette
--- (variant = "auto" -> default on dark, light on light); the foreground is
--- cyberdream's base bg (dark text on the neon dark badges, white on the light
--- badges). Note: with transparent = true the dark palette reports bg = "NONE",
--- hence the literal.
+-- our values win. Backgrounds come from the active Tokyo Night palette (see
+-- lua/config/theme-palette.lua); the foreground is the theme's own background,
+-- so the badge text reads as a cut-out against the accent in both light and
+-- dark. Tokyo Night reports a solid hex for colors.bg even with
+-- transparent = true, so no literal fallback is needed here.
 local function set_opencode_agent_highlights()
-  local dark = vim.o.background == "dark"
-  local ok, palette = pcall(function()
-    local colors = require("cyberdream.colors")
-    return dark and colors.default or colors.light
-  end)
-  if not ok or not palette then
+  local theme = require("config.theme-palette")
+  local palette = theme.palette()
+  if not palette then
     return
   end
   local modes = {
@@ -235,7 +232,7 @@ local function set_opencode_agent_highlights()
     OpencodeAgentPlan = palette.purple, -- plan
     OpencodeAgentCustom = palette.blue, -- chat / other agents
   }
-  local fg = dark and "#16181a" or "#ffffff"
+  local fg = palette.bg
   for group, bg in pairs(modes) do
     vim.api.nvim_set_hl(0, group, { bg = bg, fg = fg, bold = true })
   end

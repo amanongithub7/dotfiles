@@ -145,6 +145,14 @@ map("<localleader>h", function()
   require("config.notebook-guide").open()
 end, "notebook guide")
 
+-- render this buffer as markdown in the browser (iamcco/markdown-preview.nvim).
+-- For a .ipynb that means the jupytext markdown form, frontmatter and fence info
+-- strings included, and no executed outputs; `quarto preview` is the real
+-- notebook render. Toggle, so the same key closes the preview again.
+map("<localleader>p", function()
+  vim.cmd("MarkdownPreviewToggle")
+end, "preview in browser")
+
 -- which-key: groups + nerd-font icons (buffer-local, notebook buffers only)
 local wk = require("which-key")
 local buf = vim.api.nvim_get_current_buf()
@@ -173,6 +181,7 @@ wk.add({
   { "<localleader>ob", desc = "output in browser", icon = "󰈹", buffer = buf },
   { "<localleader>oe", desc = "expand output window", icon = "󰊓", buffer = buf },
   { "<localleader>i", desc = "image popup", icon = "", buffer = buf },
+  { "<localleader>p", desc = "preview in browser", icon = "󰈹", buffer = buf },
   { "<localleader>my", desc = "yank output", icon = "󰆏", buffer = buf },
 
   { "<localleader>md", desc = "delete molten cell", icon = "󰆴", buffer = buf },

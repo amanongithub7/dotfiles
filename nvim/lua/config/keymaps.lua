@@ -164,12 +164,18 @@ vim.keymap.set("n", "<leader>GP", function()
   Snacks.picker.gh_pr({ state = "all" })
 end, { desc = "Pull Requests (all)" })
 
--- Zotero (<leader>z) — see nvim/zotero-setup.md
--- Global: the Literature Menu (picker) + reload. Everything else is scoped to
--- literature notes (below), where it actually applies.
+-- Zotero (<leader>z) — see opencode/guides/zotero.md
+-- Global: the Literature Menu (picker) + citation insert + reload. Everything
+-- else is scoped to literature notes (below), where it actually applies.
+-- <leader>zl opens the menu in "both" mode: <CR> opens the PDF and the note,
+-- while p/n/c narrow it to one action. Insertion has its own key so that <CR>
+-- is never a surprise.
 vim.keymap.set("n", "<leader>zl", function()
-  require("zotero").pick_citation()
+  require("zotero").pick()
 end, { desc = "Literature Menu" })
+vim.keymap.set("n", "<leader>zc", function()
+  require("zotero").pick_citation()
+end, { desc = "Insert Citation" })
 vim.keymap.set("n", "<leader>zr", function()
   require("zotero").reload()
 end, { desc = "Reload Bibliography" })

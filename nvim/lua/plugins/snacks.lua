@@ -1,5 +1,5 @@
 -- Cyan -> blue gradient for the dashboard header art, sourced from the active
--- cyberdream palette (variant auto: default on dark, light on light). Returns
+-- Tokyo Night palette (see lua/config/theme-palette.lua). Returns
 -- one styled chunk per line; "\n" prefixes make snacks start a new row.
 -- The gradient can flow downward on demand: a timer rotates the per-line
 -- highlight groups while the dashboard is open and focused. It starts idle;
@@ -102,11 +102,12 @@ local function anim_focus(focused)
 end
 
 local function dashboard_header_gradient(item)
-  local ok, colors = pcall(require, "cyberdream.colors")
-  if not ok then
+  local theme = require("config.theme-palette")
+  local colors = theme.palette()
+  if not colors then
     return { { item.header, hl = "SnacksDashboardHeader" } }
   end
-  local palette = vim.o.background == "light" and colors.light or colors.default
+  local palette = theme.semantic(colors)
   local from, to = palette.cyan, palette.blue
   local lines = vim.split(item.header, "\n", { plain = true })
   -- drop leading/trailing blank lines so the gradient spans the visible art
@@ -134,16 +135,18 @@ local function dashboard_header_gradient(item)
 end
 
 -- Hidden and ignored entries, plus untracked files (`git_status_hl` colors the
--- filename itself), inherit highlight groups that cyberdream links to `NonText`
--- (near-invisible) - especially bad over a translucent background. Map them to
--- readable palette colors. Snacks re-applies its highlight groups on every
--- ColorScheme, so callers must run after that (see the hooks in `init`).
+-- filename itself), inherit highlight groups that Tokyo Night links to
+-- `NonText` (near-invisible) - especially bad over a translucent background.
+-- Map them to readable palette colors. Snacks re-applies its highlight groups
+-- on every ColorScheme, so callers must run after that (see the hooks in
+-- `init`).
 local function set_picker_highlights()
-  local ok, colors = pcall(require, "cyberdream.colors")
-  if not ok then
+  local theme = require("config.theme-palette")
+  local colors = theme.palette()
+  if not colors then
     return
   end
-  local palette = vim.o.background == "light" and colors.light or colors.default
+  local palette = theme.semantic(colors)
   local groups = {
     SnacksPickerPathHidden = palette.purple, -- hidden files/dirs (dotfiles)
     SnacksPickerPathIgnored = palette.grey, -- gitignored files/dirs

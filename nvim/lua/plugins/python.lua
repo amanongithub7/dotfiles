@@ -167,7 +167,7 @@ return {
       -- Normal link painted the code black), while bg layers over syntax.
       -- So the group is a faint tint only: 4% of the normal foreground
       -- blended into the background, a hovered-cell cue rather than a
-      -- visual-mode selection. Blend base: Normal's bg; the raw cyberdream
+      -- visual-mode selection. Blend base: Normal's bg; the raw Tokyo Night
       -- palette bg when transparent=true (Normal reports no bg then);
       -- black/white as a last resort.
       -- The group must keep existing: molten re-applies its default
@@ -184,11 +184,14 @@ return {
         end
         local fg = resolved("Normal", "fg") or "#808080"
         local bg = resolved("Normal", "bg")
-        if not bg then -- transparent (cyberdream): tint against the solid palette bg
-          local ok, palette = pcall(require, "cyberdream.colors")
-          local raw = ok and (vim.o.background == "dark" and palette.default or palette.light) or nil
-          if raw and type(raw.bg) == "string" and raw.bg:match("^#") then
-            bg = raw.bg
+        if not bg then
+          -- transparent: Normal reports no bg, so tint against the solid
+          -- palette background. Tokyo Night's colors.bg is a real hex even
+          -- with transparent = true (unlike cyberdream, which reported NONE).
+          local theme = require("config.theme-palette")
+          local palette = theme.palette()
+          if palette and type(palette.bg) == "string" and palette.bg:match("^#") then
+            bg = palette.bg
           end
         end
         bg = bg or (vim.o.background == "dark" and "#000000" or "#ffffff")

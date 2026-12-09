@@ -1,93 +1,211 @@
+-- Neovim colourscheme wiring for all eight theme families.
+--
+-- The `theme` command (dotfiles/zsh/theme.zsh) writes the chosen slot to
+-- $XDG_STATE_HOME/theme/{light,dark} and the mode to .../mode, then switches
+-- every running Neovim server. This file reads that same state, resolves the
+-- flavour to a colourscheme, and applies it.
+--
+-- Design note: this config owns flavour selection outright. The previous setup
+-- delegated it to auto-dark-mode.nvim flipping 'background' and let the theme
+-- plugin resolve a variant from that. That cannot express `storm` (a dark
+-- flavour while macOS is light) or pin a dark flavour against a light system,
+-- because anything reacting to 'background' will fight the pin. auto-dark-mode
+-- is therefore disabled below rather than left half-wired.
+--
+-- Which colourscheme renders which flavour is decided in themes/palettes.py
+-- (NVIM_SCHEMES) and lands in themes/palette/<flavour>.toml as `nvim_scheme`.
+-- Four of the eight families -- gruvbox, solarized, everforest and nord --
+-- have no per-variant colourscheme name and choose from 'background', so
+-- M.apply sets that before loading.
+--
+-- Palette access for other config lives in lua/config/theme-palette.lua, and
+-- the compensations that go with it in lua/config/theme-highlights.lua.
+
+local theme = require("config.theme-palette")
+
+local M = {}
+
+--- Apply the flavour the state files resolve to.
+---
+--- Returns the flavour id it applied ("catppuccin-latte", "tokyonight-storm",
+--- ...), or the empty string when no state has been written yet.
+function M.apply()
+  local flavour = theme.flavour() or ""
+  vim.g.dotfiles_theme_flavour = flavour
+  -- The flavour moved, so any cached palette is for the wrong scheme.
+  theme.reset()
+
+  local mode = theme.mode()
+  local scheme = theme.nvim_scheme()
+
+  -- gruvbox, solarized, everforest and nord pick their variant from
+  -- 'background', not from the colourscheme name, so this has to land first.
+  vim.o.background = mode
+
+  -- Register the border/prose compensations before the scheme loads, so the
+  -- ColorScheme event at the end of this function reaches them.
+  require("config.theme-highlights")
+
+  if not pcall(vim.cmd.colorscheme, scheme) then
+    -- The plugin is not installed (a fresh clone before :Lazy sync, or a
+    -- failed download). Tokyo Night is the one family declared non-lazy, so
+    -- it is always present to fall back to.
+    local fallback = mode == "light" and "tokyonight-day" or "tokyonight-night"
+    if scheme ~= fallback then
+      pcall(vim.cmd.colorscheme, fallback)
+      vim.notify_once(
+        ("theme: %q is not installed, so Neovim is showing %s instead. "):format(scheme, fallback)
+          .. "Run :Lazy sync to fetch it.",
+        vim.log.levels.WARN
+      )
+    end
+  end
+
+  -- Kept alongside the newer name: anything that still reads the old global
+  -- (a shell from before this change, a stale session script) keeps working.
+  vim.g.tokyonight_current_mode = flavour
+  return flavour
+end
+
 return {
   {
+    -- Disabled deliberately: see the design note above. Kept in the tree so the
+    -- decision and its reason are visible rather than silently deleted.
     "f-person/auto-dark-mode.nvim",
-  },
-  {
-    "folke/tokyonight.nvim",
     enabled = false,
   },
+
   {
-    "scottmckendry/cyberdream.nvim",
+    -- Non-lazy and highest priority: this is the one family guaranteed to be
+    -- installed, so it is also the fallback when another is missing. Its
+    -- `config` owns startup application and installs the entry point the
+    -- `theme` command calls.
+    "folke/tokyonight.nvim",
     lazy = false,
     priority = 1000,
     opts = {
-      variant = "auto",
+      -- `night` for dark, `day` for light. `storm` and `moon` are reached by
+      -- naming them explicitly (theme tokyonight-storm), which M.apply does.
+      style = "night",
+      light_style = "day",
       transparent = true,
-      -- cyberdream ships FloatBorder as fg = bg_highlight (#3c4048 dark,
-      -- #acacac light) with an opaque bg, i.e. ~1.6:1 against the float
-      -- background: on the translucent ghostty window every float looks
-      -- borderless even though the window does have a border. Re-anchor all
-      -- float borders on a visible grey, background-free so the rounded corners
-      -- stay translucent. Snacks' picker/notifier windows map FloatBorder onto
-      -- their own groups via winhl, so those are pinned here too (the theme
-      -- never defined them, so they silently inherited the dim default).
-      overrides = function(colors)
-        local util = require("cyberdream.util")
-        local light = vim.o.background == "light"
-        -- blend(a, b, w) is a at weight w and b at (1 - w). 0.7/0.8 of the
-        -- theme grey lands around 3:1 against the float background in both
-        -- variants: visible, without turning into a bright frame.
-        local bg = colors.bg_solid or colors.bg
-        local border = util.blend(colors.grey, bg, light and 0.8 or 0.7)
-        local float = { fg = border, bg = "NONE" }
-        local overrides = {
-          FloatBorder = float,
-          SnacksPickerBorder = float,
-          SnacksPickerInputBorder = float,
-          SnacksPickerListBorder = float,
-          SnacksPickerPreviewBorder = float,
-          SnacksPickerBoxBorder = float,
-          SnacksNotifierBorderDebug = { fg = border },
-          SnacksNotifierBorderInfo = { fg = border },
-          SnacksNotifierBorderWarn = { fg = border },
-          SnacksNotifierBorderError = { fg = border },
-          SnacksNotifierBorderTrace = { fg = border },
-        }
-        if not light then
-          return overrides
-        end
-        -- cyberdream's grey (#7b8496) washes out on the translucent ghostty
-        -- window in light mode: it paints markdown ordered-list numbers
-        -- (RenderMarkdownBullet), quote markers (RenderMarkdownQuote1-6) and
-        -- text (@markup.quote), hrules (Dash) and table rows/head. Re-anchor
-        -- those greys on the same-hue blue-grey darkened to ~5:1 contrast
-        -- against white (#5f6777).
-        local grey = "#5f6777"
-        -- deeper quote nesting fades toward the background: w is the weight of
-        -- the grey, so 0.9 is the brightest step (upstream fades 0.9 -> 0.5)
-        local fade = function(w)
-          return util.blend(grey, colors.bg_solid, w)
-        end
-        return vim.tbl_extend("force", overrides, {
-          RenderMarkdownBullet = { fg = grey },
-          RenderMarkdownQuote = { fg = grey },
-          ["@markup.quote"] = { fg = grey }, -- quote text, links Comment otherwise
-          RenderMarkdownQuote1 = { fg = grey },
-          RenderMarkdownQuote2 = { fg = fade(0.9) },
-          RenderMarkdownQuote3 = { fg = fade(0.8) },
-          RenderMarkdownQuote4 = { fg = fade(0.7) },
-          RenderMarkdownQuote5 = { fg = fade(0.6) },
-          RenderMarkdownQuote6 = { fg = fade(0.5) },
-          RenderMarkdownDash = { fg = grey },
-          RenderMarkdownTableHead = { fg = grey },
-          RenderMarkdownTableRow = { fg = fade(0.7) },
-        })
+      on_colors = function(colors)
+        -- cyberdream exposed bg_solid and config/autocmds.lua used it; keep the
+        -- name reading the same for anything that still asks.
+        colors.bg_solid = colors.bg
       end,
     },
+    config = function(_, opts)
+      require("tokyonight").setup(opts)
+
+      --- Entry point for the `theme` command. theme.zsh writes the slots and
+      --- then calls this in every running server, so a live switch re-applies
+      --- the colourscheme *and* re-runs the ColorScheme listeners (float
+      --- borders, prose greys, agent badges, picker groups).
+      _G.DotfilesApplyTheme = function()
+        return M.apply()
+      end
+
+      -- The old name, so a shell running the pre-2026-12 version of
+      -- zsh/theme.zsh can still switch a server started from this config.
+      _G.TokyonightApplyMode = _G.DotfilesApplyTheme
+
+      -- Startup: apply whatever the state files say. Deferred because LazyVim
+      -- applies its own `colorscheme` after plugin config, and we want the
+      -- last word. lua/config/lazy.lua also computes that option dynamically,
+      -- so the normal path has LazyVim load the right scheme and this call
+      -- simply confirm it.
+      vim.schedule(function()
+        M.apply()
+      end)
+
+      -- Poll the system appearance while in auto, matching the interval
+      -- auto-dark-mode.nvim used to provide. Skipped entirely when a slot is
+      -- pinned, so a pin is never overridden. Cheap: it reads one 9-byte file
+      -- per tick and only calls `defaults` when the mode is auto.
+      local timer = vim.uv.new_timer()
+      timer:start(
+        0,
+        3000,
+        vim.schedule_wrap(function()
+          if theme.flavour() ~= vim.g.dotfiles_theme_flavour then
+            M.apply()
+          end
+        end)
+      )
+    end,
   },
+
+  -- The other seven families. Declared lazy so they cost nothing until their
+  -- colourscheme is actually named; lazy.nvim loads the one that provides the
+  -- scheme being requested.
+  --
+  -- Each `opts` below is that plugin's way of spelling `transparent = true`.
+  -- How far a plugin's transparency reaches differs (tokyonight and solarized
+  -- cover floats and sidebars, catppuccin covers the background only), so the
+  -- terminal shows through a little differently per family; that is the
+  -- plugins' design, not something this config can level out.
   {
     "catppuccin/nvim",
     name = "catppuccin",
     lazy = true,
-    config = function()
-      require("catppuccin").setup({
-        auto_integrations = true,
-        -- use latte for light mode and mocha for dark mode ^_^
-        background = {
-          light = "latte",
-          dark = "mocha",
-        },
-      })
+    opts = {
+      transparent_background = true,
+      auto_integrations = true,
+      -- Only a fallback for `:colorscheme catppuccin` with no suffix; the
+      -- `theme` command names latte/frappe/macchiato/mocha explicitly.
+      background = {
+        light = "latte",
+        dark = "mocha",
+      },
+    },
+  },
+
+  {
+    "scottmckendry/cyberdream.nvim",
+    lazy = true,
+    opts = { transparent = true },
+  },
+
+  {
+    -- `rose-pine/neovim` installs to a directory called `neovim`, so the name
+    -- is pinned to the module the plugin actually provides.
+    "rose-pine/neovim",
+    name = "rose-pine",
+    lazy = true,
+    opts = { styles = { transparency = true } },
+  },
+
+  {
+    "ellisonleao/gruvbox.nvim",
+    lazy = true,
+    opts = { transparent_mode = true },
+  },
+
+  {
+    "maxmx03/solarized.nvim",
+    lazy = true,
+    opts = { transparent = { enabled = true } },
+  },
+
+  {
+    -- sainnhe/everforest is a Vim plugin configured through globals, so the
+    -- options are set in `init`: colors/everforest.vim reads them when it is
+    -- sourced, which happens on the same `:colorscheme` call that loads it.
+    "sainnhe/everforest",
+    lazy = true,
+    init = function()
+      vim.g.everforest_background = "medium"
+      vim.g.everforest_transparent_background = 2
     end,
+  },
+
+  {
+    -- dupeiran001 rather than the better known shaunsingh/nord.nvim because
+    -- this is the only Nord port with a light variant, and one plugin serving
+    -- both nord and nord-light beats theming nord-light as something else.
+    "dupeiran001/nord.nvim",
+    lazy = true,
+    opts = { transparent = true },
   },
 }

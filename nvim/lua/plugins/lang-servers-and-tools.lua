@@ -119,7 +119,8 @@ return {
   -- conform configures formatting using LSP-style formatters.
   -- LazyVim already sets up conform with stylua (lua), shfmt (sh), and fish_indent (fish).
   -- The prettier extra adds prettier for markdown, yaml, json, etc.
-  -- We extend it here for Python (ruff) which isn't covered by defaults.
+  -- We extend it here for Python (ruff) which isn't covered by defaults, and we
+  -- give prettier a prose width so markdown prose wraps on :w (see below).
   {
     "stevearc/conform.nvim",
     event = "LazyFile",
@@ -132,6 +133,13 @@ return {
       },
       formatters = {
         ["tex-fmt"] = { append_args = { "--wraplen", "80" } },
+        -- prettier defaults to proseWrap = "preserve", which never rewraps
+        -- existing prose, so markdown lines stay as long as they were typed.
+        -- "always" reflows markdown prose to --print-width on every :w
+        -- (headings, lists and tables included); fenced code is left alone
+        -- unless prettier has an embedded parser for the language.
+        -- CLI args outrank any project .prettierrc, so this wins everywhere.
+        prettier = { prepend_args = { "--prose-wrap", "always", "--print-width", "80" } },
       },
     },
   },

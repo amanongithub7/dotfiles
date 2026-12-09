@@ -7,12 +7,12 @@ return {
   {
     "iamcco/markdown-preview.nvim",
     cmd = { "MarkdownPreviewToggle", "MarkdownPreview", "MarkdownPreviewStop" },
-    ft = { "markdown" },
+    ft = { "markdown", "quarto" },
     build = function()
       vim.fn["mkdp#util#install"]()
     end,
     init = function()
-      vim.g.mkdp_filetypes = { "markdown" }
+      vim.g.mkdp_filetypes = { "markdown", "quarto" }
     end,
   },
   { -- plugin that provides rendering, linking and other Obsidian-related functionality

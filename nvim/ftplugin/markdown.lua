@@ -26,3 +26,8 @@ if vim.fn.filereadable(vim.fn.expand("%:p:r") .. ".ipynb") == 1 then
     require("config.notebook-guide").open()
   end, { buffer = true, desc = "notebook guide" })
 end
+
+-- Render this buffer as markdown in the browser (iamcco/markdown-preview.nvim).
+-- Toggle, so the same key closes the preview again; plain markdown, unlike the
+-- notebook twins below, has nothing else to say on this key.
+vim.keymap.set("n", "<localleader>p", "<cmd>MarkdownPreviewToggle<cr>", { buffer = true, desc = "preview in browser" })
