@@ -15,8 +15,14 @@ config-version = 2
 # You can use it to add commands that run after AeroSpace startup.
 # Available commands : https://nikitabobko.github.io/AeroSpace/commands
 after-startup-command = [
-  # use JankyBorders to apply colored borders to active and inactive windows
-  "exec-and-forget borders active_color='glow(0xffe3c875)' inactive_color='0xff3c4048' width=5 style='round'",
+  # JankyBorders is NOT launched here any more.
+  #
+  # launchd owns it now (borders/LaunchAgents/com.aman.jankyborders.plist,
+  # symlinked into ~/Library/LaunchAgents). Starting it here as well would race
+  # the agent at login and leave two processes drawing the same windows. The
+  # agent also restarts borders when it dies, which AeroSpace cannot do: before
+  # this, a killed or crashed borders stayed gone until the next login, with no
+  # error to show for it.
 ]
 
 # Start AeroSpace at login
@@ -45,6 +51,35 @@ default-root-container-orientation = 'auto'
 # See https://nikitabobko.github.io/AeroSpace/commands#move-mouse
 # Fallback value (if you omit the key): on-focused-monitor-changed = []
 on-focused-monitor-changed = ['move-mouse monitor-lazy-center']
+
+# Default workspace per application.
+#
+# AeroSpace runs these callbacks every time it detects a newly created window,
+# and it points the commands at that window (via AEROSPACE_WINDOW_ID), so the app
+# opens in its own workspace no matter which window currently has focus.
+# See: https://nikitabobko.github.io/AeroSpace/guide#on-window-detected-callback
+#
+# The first entry whose 'if' succeeds wins and the rest of the list is skipped,
+# so keep these app-specific rules above any broad catch-all. This is a default
+# at open time, not a lock: moving a window elsewhere by hand (alt-shift-<ws>)
+# is left alone. A window comes back here only when it is detected again, which
+# happens on app relaunch, on AeroSpace restart, or when rehome.sh replays these
+# same rules (bound to esc in the 'service' mode below).
+#
+# NOTE: the installed release (0.20.1-Beta) only understands the table form of
+# 'if' -- the friendlier 'if = "test %{app-bundle-id} = ..."' string syntax and
+# the 'run-callback' command belong to a newer release. Stay on the table form,
+# and re-read this file if you ever upgrade. rehome.sh reads this same list, so
+# there is no second copy of the mapping to keep in sync.
+on-window-detected = [
+  { if.app-id = 'com.mitchellh.ghostty', run = 'move-node-to-workspace G' }, # terminal
+  { if.app-id = 'app.zen-browser.zen',   run = 'move-node-to-workspace Z' }, # browser
+  { if.app-id = 'com.deepseek.dsh',      run = 'move-node-to-workspace D' }, # DeepSeek Harness
+  { if.app-id = 'com.apple.Notes',       run = 'move-node-to-workspace N' }, # notes
+  { if.app-id = 'info.sioyek.sioyek',    run = 'move-node-to-workspace S' }, # sioyek (PDF)
+  { if.app-id = 'org.zotero.zotero',     run = 'move-node-to-workspace R' }, # Zotero (reference library)
+  { if.app-id = 'com.apple.Preview',     run = 'move-node-to-workspace S' }, # Preview (PDF/images)
+]
 
 # You can effectively turn off macOS "Hide application" (cmd-h) feature by toggling this flag
 # Useful if you don't use this macOS feature, but accidentally hit cmd-h or cmd-alt-h key
@@ -214,7 +249,14 @@ on-mode-changed = []
 # 'service' binding mode declaration.
 # See: https://nikitabobko.github.io/AeroSpace/guide#binding-modes
 [mode.service.binding]
-    esc = ['reload-config', 'mode main']
+    esc = [
+        'reload-config',
+        # Reloading alone leaves windows where they are, because reloading does
+        # not re-run on-window-detected for windows that already exist. Shell out
+        # to rehome.sh to replay those rules by hand.
+        'exec-and-forget "$HOME/dotfiles/aerospace/rehome.sh"',
+        'mode main',
+    ]
     r = ['flatten-workspace-tree', 'mode main'] # reset layout
     f = ['layout floating tiling', 'mode main'] # Toggle between floating and tiling layout
     backspace = ['close-all-windows-but-current', 'mode main']
