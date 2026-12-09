@@ -6,3 +6,4 @@ autoInstallPeers: false
 minimumReleaseAgeExclude:
   - dsh-ntr@0.3.7
   - dsh-deepseek-web-free@1.0.31
+  - dsh-claude-style@0.22.4
