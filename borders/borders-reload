@@ -1,0 +1,78 @@
+#!/bin/bash
+#
+# Re-launch JankyBorders with the active Tokyo Night flavour's colours.
+#
+# This is the single entry point for window-border colours. It exists because
+# the colours were previously duplicated in two unrelated places -- bordersrc
+# (the no-arg fallback) and AeroSpace's after-startup-command (what actually
+# runs at login) -- and the two had already drifted apart once. AeroSpace and
+# bordersrc now both call this, so they cannot disagree.
+#
+# Flavour selection comes from the shared state file written by the `theme`
+# command (dotfiles/zsh/theme.zsh), so window borders follow the same choice as
+# ghostty/tmux/nvim instead of tracking the macOS appearance separately.
+#
+# Usage: borders-reload [extra borders args...]
+
+set -uo pipefail
+
+DOTFILES="${DOTFILES:-$HOME/dotfiles}"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/theme"
+
+# Resolve the flavour: the resolved mode if the theme command has run, else
+# fall back to the macOS appearance so a fresh login is still themed.
+flavour=""
+if [[ -r "$STATE/resolved" ]]; then
+  flavour="$(<"$STATE/resolved")"
+fi
+if [[ -z "$flavour" ]]; then
+  if [[ "$(defaults read -g AppleInterfaceStyle 2>/dev/null)" == "Dark" ]]; then
+    flavour=tokyonight-night
+  else
+    flavour=tokyonight-day
+  fi
+fi
+
+conf="$DOTFILES/borders/borders-$flavour.conf"
+if [[ ! -r "$conf" ]]; then
+  echo "borders-reload: no colours for flavour '$flavour' ($conf)" >&2
+  exit 1
+fi
+
+# shellcheck source=/dev/null
+source "$conf"
+
+# Replace any running instance rather than stacking a second one.
+#
+# This runs whether or not launchd started us, and that is deliberate. At this
+# point in the script the process is still `/bin/bash` -- the `exec` below is
+# what turns it into `borders` -- so `pkill -x borders` matches only the OTHER
+# instances and can never kill the one launchd is watching.
+#
+# It used to be skipped when BORDERS_KEEPALIVE was set, on the theory that a
+# supervised process must not kill itself. That reasoning was wrong, and the
+# cost was severe: an orphaned borders (one left behind by a launchctl
+# bootout/re-bootstrap, still holding the display) survived every restart, so
+# each new instance found the display already covered, exited 0 immediately, and
+# the stale colours stayed on screen for days while the job reported healthy.
+if pgrep -x borders >/dev/null 2>&1; then
+  pkill -x borders 2>/dev/null || true
+  # Give the old process a moment to release the display before claiming it.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    pgrep -x borders >/dev/null 2>&1 || break
+    sleep 0.2
+  done
+fi
+
+options=(
+  active_color="$BORDERS_ACTIVE_COLOR"
+  inactive_color="$BORDERS_INACTIVE_COLOR"
+)
+
+# Callers that need presentation options pass them in; bordersrc supplies the
+# historical defaults so `bordersrc` on its own behaves as it always did.
+if [ "$#" -eq 0 ]; then
+  options+=(style=round width=5.0 hidpi=on)
+fi
+
+exec borders "${options[@]}" "$@"

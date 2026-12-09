@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Keeps JankyBorders running.
+
+  Without this, the process was started by AeroSpace at login and then owned by
+  nobody: killing it (`pkill -x borders`, which `theme` used to do directly) or
+  having it crash left the desktop with no borders until the next login, with no
+  error anywhere to say so. launchd now owns it, so it comes back on its own.
+
+  LaunchAgents cannot expand $HOME, so the paths below are absolute. If this repo
+  ever moves, update them.
+
+  Symlinked into ~/Library/LaunchAgents/; see borders/README.md.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.aman.jankyborders</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/aman/dotfiles/borders/borders-reload</string>
+  </array>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- `borders` lives in /opt/homebrew/bin, which is not in launchd's
+         default PATH; without this the job exits 127 "command not found". -->
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <!-- Always restart, including after a clean exit.
+       `SuccessfulExit = false` was wrong here: when a stray instance already
+       held the display, the new process exited 0, launchd read that as "stay
+       stopped", and borders was silently gone until the next `theme` run.
+       Nothing about borders wants to exit, so any exit is a failure to restart
+       from. ThrottleInterval below caps a crash loop at one attempt per 5s. -->
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>ThrottleInterval</key>
+  <integer>5</integer>
+
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
+
+  <key>StandardOutPath</key>
+  <string>/tmp/jankyborders.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/jankyborders.log</string>
+</dict>
+</plist>

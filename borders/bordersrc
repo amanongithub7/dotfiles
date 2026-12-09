@@ -1,12 +1,10 @@
 #!/bin/bash
+#
+# JankyBorders launcher (no-arg form).
+#
+# All the actual work lives in borders-reload, which is shared with AeroSpace so
+# the two cannot drift. Kept as its own file because JankyBorders and the
+# `bordersrc` convention expect it, and because `borders-reload` with no
+# arguments supplies the same style/width/hidpi defaults this file always had.
 
-options=(
-	style=round
-	width=5.0
-	hidpi=on
-	active_color="glow(0xffe3c875)"
-	inactive_color="0xff3c4048"
-)
-
-borders "${options[@]}"
-
+exec "$(dirname "$0")/borders-reload"
