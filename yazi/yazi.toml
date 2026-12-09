@@ -1,5 +1,5 @@
 [mgr]
-show_hidden = true
+show_hidden = false
 sort_by = "natural"
 sort_dir_first = true
 [opener]
@@ -19,6 +19,14 @@ group = "git"
 url   = "*/"
 run   = "git"
 group = "git"
+[[plugin.prepend_preloaders]]
+mime = "application/pdf"
+run  = "pdf-dark"
+
+[[plugin.prepend_previewers]]
+mime = "application/pdf"
+run  = "pdf-dark"
+
 [preview]
 image_alloc = "ueberzug"
 max_width = 1200
