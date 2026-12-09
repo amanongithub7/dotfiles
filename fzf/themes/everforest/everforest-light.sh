@@ -1,0 +1,23 @@
+export FZF_DEFAULT_OPTS="$FZF_DEFAULT_OPTS \
+  --highlight-line \
+  --info=inline-right \
+  --ansi \
+  --layout=reverse \
+  --border=none \
+  --color=bg+:#eaedc8 \
+  --color=bg:#c4c1ae \
+  --color=border:#9ab373 \
+  --color=fg:#5c6a72 \
+  --color=gutter:#c4c1ae \
+  --color=header:#c1a266 \
+  --color=hl+:#83c092 \
+  --color=hl:#83c092 \
+  --color=info:#c3c8b5 \
+  --color=marker:#df69ba \
+  --color=pointer:#df69ba \
+  --color=prompt:#83c092 \
+  --color=query:#5c6a72:regular \
+  --color=scrollbar:#9ab373 \
+  --color=separator:#c1a266 \
+  --color=spinner:#df69ba \
+"

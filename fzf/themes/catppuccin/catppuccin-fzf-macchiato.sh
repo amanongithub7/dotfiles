@@ -1,6 +1,23 @@
-export FZF_DEFAULT_OPTS=" \
---color=bg+:#363A4F,bg:#24273A,spinner:#F4DBD6,hl:#ED8796 \
---color=fg:#CAD3F5,header:#ED8796,info:#C6A0F6,pointer:#F4DBD6 \
---color=marker:#B7BDF8,fg+:#CAD3F5,prompt:#C6A0F6,hl+:#ED8796 \
---color=selected-bg:#494D64 \
---color=border:#6E738D,label:#CAD3F5"
+export FZF_DEFAULT_OPTS="$FZF_DEFAULT_OPTS \
+  --highlight-line \
+  --info=inline-right \
+  --ansi \
+  --layout=reverse \
+  --border=none \
+  --color=bg+:#3a3e53 \
+  --color=bg:#1e2030 \
+  --color=border:#a6da95 \
+  --color=fg:#cad3f5 \
+  --color=gutter:#1e2030 \
+  --color=header:#eed49f \
+  --color=hl+:#8bd5ca \
+  --color=hl:#8bd5ca \
+  --color=info:#45495f \
+  --color=marker:#f2a9dd \
+  --color=pointer:#f2a9dd \
+  --color=prompt:#8bd5ca \
+  --color=query:#cad3f5:regular \
+  --color=scrollbar:#a6da95 \
+  --color=separator:#eed49f \
+  --color=spinner:#f2a9dd \
+"

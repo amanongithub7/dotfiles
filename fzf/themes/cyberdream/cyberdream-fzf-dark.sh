@@ -1,7 +1,23 @@
-# shellcheck shell=sh
-export FZF_DEFAULT_OPTS=" \
---color=bg+:#1e2124,bg:-1,gutter:-1,spinner:#ff5ea0,hl:#ff6e5e \
---color=fg:#ffffff,header:#ff6e5e,info:#bd5eff,pointer:#ff5ea0 \
---color=marker:#5eff6c,fg+:#ffffff,prompt:#bd5eff,hl+:#ff6e5e \
---color=selected-bg:#3c4048 \
---color=border:#7b8496,label:#ffffff"
+export FZF_DEFAULT_OPTS="$FZF_DEFAULT_OPTS \
+  --highlight-line \
+  --info=inline-right \
+  --ansi \
+  --layout=reverse \
+  --border=none \
+  --color=bg+:#3c4048 \
+  --color=bg:#121415 \
+  --color=border:#5eff6c \
+  --color=fg:#ffffff \
+  --color=gutter:#121415 \
+  --color=header:#f1ff5e \
+  --color=hl+:#5ef1ff \
+  --color=hl:#5ef1ff \
+  --color=info:#2d3036 \
+  --color=marker:#bd5eff \
+  --color=pointer:#bd5eff \
+  --color=prompt:#5ef1ff \
+  --color=query:#ffffff:regular \
+  --color=scrollbar:#5eff6c \
+  --color=separator:#f1ff5e \
+  --color=spinner:#bd5eff \
+"
