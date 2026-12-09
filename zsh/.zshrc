@@ -47,30 +47,17 @@ fi
 source "${ZINIT_HOME}/zinit.zsh"
 
 # themes
-# TODO: add options for other themes in the terminal by syncing bat, eza, nvim & omz themes
-# requirements:
-# - bat: add theme to bat if it doesn't exist, then set the corresponding dark & light env vars
-# - eza: add theme to dotfiles/eza/*theme-name*/*dark-mode or light-mode* (perhaps an extra map of themes is needed)
-# - nvim: add theme to plugins and then update theme.lua -> after that glhf!
-# - oh-my-zsh: figure out
+# Tokyo Night across the whole stack (ghostty, tmux, neovim, bat, eza, fzf,
+# yazi, zotero). All palette values live in dotfiles/themes/palette/*.toml and
+# the derived files are produced by dotfiles/themes/gen.sh.
 #
-# load eza, bat-extras and fzf theme based on macOS' current dark/light style
-# NOTE: this conditional export is only re-evaluated when a new shell session is created
-# it does'nt change the theme for existing shell sessions when dark/light style is toggled
-if [[ "$(defaults read -g AppleInterfaceStyle 2>/dev/null)" == "Dark" ]]; then
-  export EZA_CONFIG_DIR="${HOME}/dotfiles/eza/cyberdream-dark"
-  export BAT_THEME="Cyberdream Dark" # needed for bat-extras that don't read BAT_THEME_LIGHT/DARK
-  source ~/.config/fzf/themes/cyberdream/cyberdream-fzf-dark.sh # set fzf theme to cyberdream dark
-else
-  export EZA_CONFIG_DIR="${HOME}/dotfiles/eza/cyberdream-light"
-  export BAT_THEME="Cyberdream Light"
-  source ~/.config/fzf/themes/cyberdream/cyberdream-fzf-light.sh # set fzf theme to cyberdream light
-fi
-
-# bat themes for dark & light modes
-export BAT_THEME_LIGHT="Cyberdream Light"
-export BAT_THEME_DARK="Cyberdream Dark"
-
+# theme.zsh is sourced further down, AFTER FZF_DEFAULT_OPTS has been defined,
+# because it captures that as the colour-free base and appends the active
+# flavor's --color block. Sourcing it earlier would capture an empty base.
+#
+# Switching:  theme night | storm | day | auto | status
+# (zsh function, not a script -- see the header of theme.zsh for why it has to
+# run in the calling shell.)
 
 zinit light zsh-users/zsh-completions
 
@@ -86,7 +73,9 @@ zstyle ':completion:*' menu no
 
 # completions are initialized by oh-my-zsh's compinit (see oh-my-zsh setup below)
 
-# fzf default options - use bat, show previews and have borders
+# fzf default options - use bat, show previews and have borders.
+# The --color block is added by theme.zsh (sourced just below), which must come
+# after this so it can capture the colour-free base.
 export FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS} \
   --height 40% \
   --layout=reverse \
@@ -94,6 +83,10 @@ export FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS} \
   --preview='less {}' \
   --preview-window=right:60%:wrap \
   --bind \"ctrl-a:select-all,ctrl-d:deselect-all\""
+
+# Tokyo Night theme: sets EZA_CONFIG_DIR, BAT_THEME, BAT_THEME_{LIGHT,DARK} and
+# appends the active flavor's fzf colors. Defines the `theme` command.
+source ~/dotfiles/zsh/theme.zsh
 
 export LESSOPEN='|~/.lessfilter.sh %s'
 
@@ -144,6 +137,11 @@ eval "$(zoxide init zsh)"
 # load powerlevel10k
 # to customize prompt, run `p10k configure` or edit ~/.p10k.zsh.
 [[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh
+
+# Remap the prompt's fixed 256-colour indices onto theme-relative base colours,
+# so the prompt follows `theme` like everything else. Must come AFTER
+# ~/.p10k.zsh, which is what sets the originals it overrides.
+[[ -r ~/dotfiles/zsh/p10k-theme.zsh ]] && source ~/dotfiles/zsh/p10k-theme.zsh
 
 # aliases
 if [[ -o interactive ]]; then
