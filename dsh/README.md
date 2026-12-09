@@ -5,6 +5,7 @@ are symlinks back into this directory. `relink.sh` recreates them.
 
 | Live path | Tracked copy |
 |---|---|
+| `~/.dsh/AGENTS.md` | `AGENTS.md` |
 | `~/.dsh/profiles/desktop/cordis.patch.yml` | `desktop/cordis.patch.yml` |
 | `~/.dsh/profiles/desktop/cordis.yml` | `desktop/cordis.yml` |
 | `~/.dsh/profiles/desktop/package.json` | `desktop/package.json` |
@@ -29,7 +30,18 @@ enter git:
 | `profiles/desktop/node_modules/`, `.plugin-manager/` | installed packages and operation logs |
 | `profiles/desktop/pnpm-lock.yaml` | regenerated on install |
 
-Only the five paths in the table above are linked.
+Only the six paths in the table above are linked.
+
+## Global instructions
+
+`AGENTS.md` is DSH's user-global instruction file: `@deepseek-ai/dsh-agent-instructions`
+loads `$DSH_HOME/AGENTS.md` (that is `~/.dsh/AGENTS.md`) followed by
+`~/.agents/AGENTS.md` at a session's first request, then the project chain
+(`AGENTS.md`/`CLAUDE.md` from the project root down to the session working
+directory, plus `.local.md` overlays). A project file takes precedence over the
+global one. Each chain is capped at 65536 bytes by the `agent-instructions` row
+(`maxBytes`); nothing else is configurable from the UI, so the file is the only
+place to set a preference that every workspace and session inherits.
 
 ## Why relink.sh exists
 

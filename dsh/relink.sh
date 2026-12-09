@@ -18,6 +18,7 @@ ADOPT=0
 if [ "${1:-}" = "--adopt" ]; then ADOPT=1; fi
 
 links=(
+  "$HOME/.dsh/AGENTS.md:$DOT/dsh/AGENTS.md"
   "$PROFILE/cordis.patch.yml:$SRC/cordis.patch.yml"
   "$PROFILE/cordis.yml:$SRC/cordis.yml"
   "$PROFILE/package.json:$SRC/package.json"
