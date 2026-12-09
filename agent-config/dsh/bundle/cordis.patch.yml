@@ -30,6 +30,7 @@
                 - The plumbing section above says to run `zotero-cli` as a bare command with no pipes or `&&`. That restriction is an OpenCode permission-scanner artifact and does not apply here; pipes, `jq` and shell loops are fine, and the Zotero commands themselves are unchanged.
                 - Shell runs under the Harness sandbox and its own per-call approval policy rather than an allow-list. Reads need no approval; treat any write to the vault or to a PDF as something to confirm first.
                 - Load the shared `zotero-cli` skill with the `skill` tool before the first library command. Its `reference.md` sits beside `SKILL.md`, and that directory is shared with OpenCode.
+                - Load the shared `paper-figures` skill whenever a figure, chart or table has to be described or quoted. `read_image` cannot see images on this model, so crop the region with its `scripts/zfig.py` and read the PNG with `modlens_read_image`; say in the note that a vision model read the figure rather than the paper's own text.
                 - `todo_write`, `subagent`, `subagent_fork`, `workflow` and `ask_user_question` are available here.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'

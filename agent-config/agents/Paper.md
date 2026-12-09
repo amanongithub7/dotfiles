@@ -106,7 +106,7 @@ permissions:
     resource: "*"
     effect: allow
   # The global config denies nature-* skills; this agent is the one place they
-  # should be available, alongside the Zotero skill.
+  # should be available, alongside the Zotero skill and the figure pipeline.
   - action: skill
     resource: "*"
     effect: deny
@@ -115,6 +115,15 @@ permissions:
     effect: allow
   - action: skill
     resource: "zotero-cli"
+    effect: allow
+  - action: skill
+    resource: "paper-figures"
+    effect: allow
+  # Cropping a figure needs the script, and the script only ever reads a PDF
+  # and writes a PNG outside the vault, so it is safe to allow under the
+  # shell-deny rule above.
+  - action: shell
+    resource: "*paper-figures/scripts/zfig.py*"
     effect: allow
 ---
 
