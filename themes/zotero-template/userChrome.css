@@ -1,0 +1,204 @@
+/* ==========================================================================
+   Tokyo Night themes for Zotero (light + dark)
+   --------------------------------------------------------------------------
+   Single stylesheet; switches automatically with Zotero's appearance setting
+   (Settings -> General -> Appearance: Light / Dark / Auto) via the
+   `prefers-color-scheme` media query, which Zotero drives.
+
+   Palette (from the ghostty/tmux/nvim Tokyo Night themes):
+     dark   bg #1a1b26  fg #c0caf5  surface #292e42
+            red #f7768e  green #9ece6a  yellow #e0af68
+            blue #7aa2f7  magenta #bb9af7  cyan #7dcfff
+     light  bg #e1e2e7  fg #3760bf  surface #c4c8da
+            red #f52a65  green #587539  yellow #8c6c3e
+            blue #2e7de9  magenta #9854f1  cyan #007197
+
+   The colour literals below are GENERATED from dotfiles/themes/palette/*.toml
+   by dotfiles/themes/gen_zotero.py, which rewrites colour values only -- the
+   selectors and structure here are hand-authored and preserved. To change a
+   colour, change the palette or the map in gen_zotero.py, then re-run it.
+
+   All declarations use !important: userChrome.css is a *user* stylesheet, and
+   user-origin normal declarations lose to Zotero's author-origin :root rules,
+   so !important is required to win the cascade.
+   ========================================================================== */
+
+/* ------------------------------------------------------------------ dark -- */
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* surfaces */
+    --color-background: #1a1b26 !important;
+    --color-background30: rgba(26, 27, 38, 0.3) !important;
+    --color-background50: rgba(26, 27, 38, 0.5) !important;
+    --color-background70: rgba(26, 27, 38, 0.7) !important;
+    --color-sidepane: #16161e !important;
+    --color-toolbar: #16161e !important;
+    --color-tabbar: #1a1b26 !important;
+    --color-button: #414868 !important;
+    --color-control: #a9b1d6 !important;
+    --color-panedivider: #565f89 !important;
+    --color-border: rgba(192, 202, 245, 0.12) !important;
+    --color-border50: rgba(192, 202, 245, 0.06) !important;
+    --color-menu: rgba(26, 27, 38, 0.85) !important;
+    --color-menu-opaque: rgba(26, 27, 38) !important;
+    --color-stripe: rgba(192, 202, 245, 0.035) !important;
+    --color-stripe-on-background: #181822 !important;
+    --color-quinary-on-background: #292e42 !important;
+    --color-quarternary-on-background: #414868 !important;
+    --color-quinary-on-sidepane: #292e42 !important;
+    --color-quarternary-on-sidepane: #414868 !important;
+    --color-scrollbar: #565f89 !important;
+    --color-scrollbar-hover: #7dcfff !important;
+    --color-scrollbar-background: transparent !important;
+    --color-invalid: #f7768e !important;
+    --color-invalid-background: rgba(247, 118, 142, 0.15) !important;
+
+    /* text */
+    --fill-primary: rgba(192, 202, 245, 0.92) !important;
+    --fill-secondary: rgba(192, 202, 245, 0.55) !important;
+    --fill-tertiary: rgba(192, 202, 245, 0.3) !important;
+    --fill-quarternary: rgba(192, 202, 245, 0.12) !important;
+    --fill-quinary: rgba(192, 202, 245, 0.06) !important;
+    --fill-senary: rgba(192, 202, 245, 0.03) !important;
+
+    /* accents */
+    --accent-white: #c0caf5 !important;
+    --accent-blue: #7aa2f7 !important;
+    --accent-blue10: rgba(122, 162, 247, 0.14) !important;
+    --accent-blue30: rgba(122, 162, 247, 0.35) !important;
+    --accent-blue50: rgba(122, 162, 247, 0.55) !important;
+    --accent-azure: #7dcfff !important;
+    --accent-cyan: #7dcfff !important;
+    --accent-teal: #73daca !important;
+    --accent-green: #9ece6a !important;
+    --accent-yellow: #e0af68 !important;
+    --accent-gold: #e0af68 !important;
+    --accent-orange: #ff9e64 !important;
+    --accent-red: #f7768e !important;
+    --accent-magenta: #bb9af7 !important;
+    --accent-purple: #bb9af7 !important;
+    --accent-wood: #e0af68 !important;
+    --accent-wood-dark: #545c7e !important;
+    --accent-highlight: rgba(125, 207, 255, 0.2) !important;
+
+    /* focus rings */
+    --color-focus-outer-border: rgba(125, 207, 255, 0.9) !important;
+    --color-focus-border: rgba(0, 0, 0, 0.5) !important;
+
+    /* tag colours */
+    --tag-blue: #7aa2f7 !important;
+    --tag-azure: #7dcfff !important;
+    --tag-teal: #73daca !important;
+    --tag-green: #9ece6a !important;
+    --tag-yellow: #e0af68 !important;
+    --tag-orange: #ff9e64 !important;
+    --tag-red: #f7768e !important;
+    --tag-magenta: #bb9af7 !important;
+    --tag-purple: #bb9af7 !important;
+    --tag-plum: #9d7cd8 !important;
+    --tag-indigo: #949ff7 !important;
+    --tag-gray: #737aa2 !important;
+    --tag-blue-opaque: #7aa2f7 !important;
+    --tag-azure-opaque: #7dcfff !important;
+    --tag-teal-opaque: #73daca !important;
+    --tag-green-opaque: #9ece6a !important;
+    --tag-yellow-opaque: #e0af68 !important;
+    --tag-orange-opaque: #ff9e64 !important;
+    --tag-red-opaque: #f7768e !important;
+    --tag-magenta-opaque: #bb9af7 !important;
+    --tag-purple-opaque: #bb9af7 !important;
+    --tag-plum-opaque: #9d7cd8 !important;
+    --tag-indigo-opaque: #949ff7 !important;
+    --tag-gray-opaque: #737aa2 !important;
+  }
+}
+
+/* ----------------------------------------------------------------- light -- */
+@media (prefers-color-scheme: light) {
+  :root {
+    /* surfaces */
+    --color-background: #e1e2e7 !important;
+    --color-background30: rgba(225, 226, 231, 0.3) !important;
+    --color-background50: rgba(225, 226, 231, 0.5) !important;
+    --color-background70: rgba(225, 226, 231, 0.7) !important;
+    --color-sidepane: #d0d5e3 !important;
+    --color-toolbar: #cbcedd !important;
+    --color-tabbar: #d0d5e3 !important;
+    --color-button: #e1e2e7 !important;
+    --color-control: #e1e2e7 !important;
+    --color-panedivider: #c1c9df !important;
+    --color-border: rgba(55, 96, 191, 0.14) !important;
+    --color-border50: rgba(55, 96, 191, 0.07) !important;
+    --color-menu: rgba(203, 206, 221, 0.8) !important;
+    --color-menu-opaque: rgba(203, 206, 221) !important;
+    --color-stripe: rgba(55, 96, 191, 0.035) !important;
+    --color-stripe-on-background: #cdd0de !important;
+    --color-quinary-on-background: #d2d5e0 !important;
+    --color-quarternary-on-background: #c4c8da !important;
+    --color-quinary-on-sidepane: #c4c8da !important;
+    --color-quarternary-on-sidepane: #c1c9df !important;
+    --color-scrollbar: #a1a6c5 !important;
+    --color-scrollbar-hover: #007197 !important;
+    --color-scrollbar-background: transparent !important;
+    --color-invalid: #f52a65 !important;
+    --color-invalid-background: rgba(245, 42, 101, 0.1) !important;
+
+    /* text */
+    --fill-primary: rgba(55, 96, 191, 0.88) !important;
+    --fill-secondary: rgba(55, 96, 191, 0.55) !important;
+    --fill-tertiary: rgba(55, 96, 191, 0.26) !important;
+    --fill-quarternary: rgba(55, 96, 191, 0.1) !important;
+    --fill-quinary: rgba(55, 96, 191, 0.05) !important;
+    --fill-senary: rgba(55, 96, 191, 0.02) !important;
+
+    /* accents */
+    --accent-white: #e1e2e7 !important;
+    --accent-blue: #2e7de9 !important;
+    --accent-blue10: rgba(46, 125, 233, 0.1) !important;
+    --accent-blue30: rgba(46, 125, 233, 0.3) !important;
+    --accent-blue50: rgba(46, 125, 233, 0.5) !important;
+    --accent-azure: #007197 !important;
+    --accent-cyan: #007197 !important;
+    --accent-teal: #007197 !important;
+    --accent-green: #587539 !important;
+    --accent-yellow: #8c6c3e !important;
+    --accent-gold: #8c6c3e !important;
+    --accent-orange: #b15c00 !important;
+    --accent-red: #f52a65 !important;
+    --accent-magenta: #9854f1 !important;
+    --accent-purple: #9854f1 !important;
+    --accent-wood: #b15c00 !important;
+    --accent-wood-dark: #8990b3 !important;
+    --accent-highlight: rgba(0, 113, 151, 0.18) !important;
+
+    /* focus rings */
+    --color-focus-outer-border: rgba(0, 113, 151, 0.9) !important;
+    --color-focus-border: #e1e2e7 !important;
+
+    /* tag colours */
+    --tag-blue: #2e7de9 !important;
+    --tag-azure: #007197 !important;
+    --tag-teal: #007197 !important;
+    --tag-green: #587539 !important;
+    --tag-yellow: #8c6c3e !important;
+    --tag-orange: #b15c00 !important;
+    --tag-red: #f52a65 !important;
+    --tag-magenta: #9854f1 !important;
+    --tag-purple: #9854f1 !important;
+    --tag-plum: #9854f1 !important;
+    --tag-indigo: #7847bd !important;
+    --tag-gray: #68709a !important;
+    --tag-blue-opaque: #2e7de9 !important;
+    --tag-azure-opaque: #007197 !important;
+    --tag-teal-opaque: #007197 !important;
+    --tag-green-opaque: #587539 !important;
+    --tag-yellow-opaque: #8c6c3e !important;
+    --tag-orange-opaque: #b15c00 !important;
+    --tag-red-opaque: #f52a65 !important;
+    --tag-magenta-opaque: #9854f1 !important;
+    --tag-purple-opaque: #9854f1 !important;
+    --tag-plum-opaque: #9854f1 !important;
+    --tag-indigo-opaque: #7847bd !important;
+    --tag-gray-opaque: #68709a !important;
+  }
+}
