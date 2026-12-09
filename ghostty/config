@@ -3,10 +3,29 @@ font-family = "SFMono Nerd Font", "Apple Color Emoji"
 font-size = 20
 
 # theme
-# catppuccin
-# theme = dark:Catppuccin Mocha,light:Catppuccin Latte
-# cyberdream
-theme = dark:cyberdream,light:cyberdream-light
+#
+# The theme files live in ~/.config/ghostty/themes/ and are generated from the
+# palettes in dotfiles/themes/palette/ (see dotfiles/themes/gen.sh). There is one
+# per flavour, named <family>-<flavour>, e.g. tokyonight-night, catppuccin-latte,
+# gruvbox-light.
+#
+# The `theme` line below is MANAGED BY the `theme` command
+# (dotfiles/zsh/theme.zsh), which rewrites it and reloads Ghostty. Consequences:
+#
+#   1. Do not hand-edit the line; run `theme` instead.
+#   2. It is written as a PAIR, `light:<flavour>,dark:<flavour>`, taken from the
+#      light and dark slots. Ghostty resolves which half to use from the desktop
+#      appearance itself, so a light/dark flip repaints the terminal without any
+#      shell involvement. A single name is only written when a flavour is pinned
+#      against the appearance.
+#   3. It points at our own vendored files rather than Ghostty's built-ins. The
+#      built-ins come from iTerm2-Color-Schemes and disagree with the upstream
+#      projects: their TokyoNight does not lighten ANSI slots 9-14, and their
+#      Catppuccin Latte swaps the ANSI 0/7 and 8/15 greys. Either would desync
+#      the terminal from bat/yazi/tmux, which use the upstream palettes.
+#   4. Both halves load from here, including "catppuccin-latte" rather than
+#      Ghostty's built-in "Catppuccin Latte". See themes/vendor/vendor.sh.
+theme = light:catppuccin-latte,dark:tokyonight-storm
 
 # app icon
 #
