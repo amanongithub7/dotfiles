@@ -1,0 +1,30 @@
+{
+  "name": "@aman/dsh-vim-nav",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Vim-style keyboard navigation for DeepSeek Harness: a modal layer with a row cursor, Vimium-style hint labels, transcript keys and a HUD",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "client-smoke.mjs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "engines": {
+    "dsh": "^0.2.1-rc.5"
+  }
+}

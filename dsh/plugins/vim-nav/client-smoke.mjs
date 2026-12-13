@@ -1,0 +1,442 @@
+/**
+ * Headless smoke test for the vim-nav browser half.
+ *
+ * It does not pretend to be a browser. It builds just enough of one — a window
+ * with an event bus, a document with a body, a handful of elements, and a
+ * React whose createElement returns the element tree instead of rendering it —
+ * then drives the key handler directly and checks that the layer does what the
+ * README claims.
+ *
+ *   node client-smoke.mjs
+ */
+
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+import assert from 'node:assert/strict'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const source = readFileSync(join(here, 'client.js'), 'utf8')
+
+/* ---------------------------------------------------------------- *
+ * A very small DOM.
+ * ---------------------------------------------------------------- */
+
+let nextId = 0
+
+class FakeElement {
+  constructor(tag, attributes = {}) {
+    this.tagName = tag.toUpperCase()
+    this.attributes = { ...attributes }
+    this.children = []
+    this.parentElement = null
+    this.ownerDocument = null
+    this.isConnected = true
+    this.isContentEditable = false
+    this.listeners = new Map()
+    this.textContent = ''
+    this.scrollTop = 0
+    this.scrollHeight = 1000
+    this.clientHeight = 500
+    this.scrollCalls = []
+    this.id = ++nextId
+    this.dispatched = []
+  }
+  getAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null
+  }
+  setAttribute(name, value) {
+    this.attributes[name] = value
+  }
+  removeAttribute(name) {
+    delete this.attributes[name]
+  }
+  hasAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attributes, name)
+  }
+  appendChild(child) {
+    child.parentElement = this
+    child.ownerDocument = this.ownerDocument
+    this.children.push(child)
+    return child
+  }
+  contains(other) {
+    let node = other
+    while (node) {
+      if (node === this) return true
+      node = node.parentElement
+    }
+    return false
+  }
+  closest(selector) {
+    const wanted = selector.replace(/[[\]]/g, '').split('=')[0]
+    let node = this
+    while (node) {
+      if (wanted === 'data-vimnav-ui' && node.hasAttribute('data-vimnav-ui')) return node
+      node = node.parentElement
+    }
+    return null
+  }
+  getBoundingClientRect() {
+    return { width: 120, height: 32, top: 0, left: 0, right: 120, bottom: 32 }
+  }
+  focus() {
+    this.focused = true
+  }
+  scrollIntoView() {
+    this.scrolledIntoView = true
+  }
+  scrollTo(options) {
+    this.scrollCalls.push(['to', options])
+    if (options && options.top !== undefined) this.scrollTop = options.top
+  }
+  scrollBy(options) {
+    this.scrollCalls.push(['by', options])
+    this.scrollTop += options.top
+  }
+  dispatchEvent(event) {
+    this.dispatched.push(event.type)
+    event.target = this
+    if (typeof this.onEvent === 'function') this.onEvent(event)
+    return true
+  }
+  addEventListener() {}
+  removeEventListener() {}
+  /** Every descendant, plus itself, matching a comma-separated selector list. */
+  querySelectorAll(selector) {
+    const parts = selector.split(',').map((part) => part.trim())
+    const out = []
+    const visit = (node) => {
+      for (const child of node.children) {
+        if (matches(child, parts)) out.push(child)
+        visit(child)
+      }
+    }
+    visit(this)
+    return out
+  }
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] || null
+  }
+}
+
+function matches(element, parts) {
+  for (const part of parts) {
+    if (part === 'button' && element.tagName === 'BUTTON') return true
+    if (part === 'a[href]' && element.tagName === 'A' && element.hasAttribute('href')) return true
+    if (part === 'li[class]' && element.tagName === 'LI' && element.hasAttribute('class')) return true
+    if (part === 'summary' && element.tagName === 'SUMMARY') return true
+    const roleMatch = /^\[role="([^"]+)"\]$/.exec(part)
+    if (roleMatch && element.getAttribute('role') === roleMatch[1]) return true
+    if (part === '[onclick]' && element.hasAttribute('onclick')) return true
+    if (part === '[data-vimnav-hint]' && element.hasAttribute('data-vimnav-hint')) return true
+    if (part === '[data-vimnav-row]' && element.hasAttribute('data-vimnav-row')) return true
+    if (part === '[data-vimnav-transcript]' && element.hasAttribute('data-vimnav-transcript')) return true
+  }
+  return false
+}
+
+const body = new FakeElement('body')
+const documentElement = new FakeElement('html')
+const document = {
+  body,
+  documentElement,
+  scrollingElement: documentElement,
+  createElement: (tag) => {
+    const element = new FakeElement(tag)
+    element.ownerDocument = document
+    return element
+  },
+  querySelector: (selector) => body.querySelector(selector),
+  querySelectorAll: (selector) => body.querySelectorAll(selector),
+  addEventListener() {},
+  removeEventListener() {},
+}
+
+// Real enough for the layer: a sidebar tree, a transcript, a composer field.
+function add(tag, attributes, text = '') {
+  const element = new FakeElement(tag, attributes)
+  element.ownerDocument = document
+  element.textContent = text
+  body.appendChild(element)
+  return element
+}
+
+const sidebar = add('div', { 'data-vimnav-sidebar': '' })
+const rowA = new FakeElement('div', { role: 'treeitem' })
+rowA.textContent = 'session alpha'
+sidebar.appendChild(rowA)
+const rowB = new FakeElement('div', { role: 'treeitem' })
+rowB.textContent = 'session beta'
+sidebar.appendChild(rowB)
+const transcript = add('main', { 'data-vimnav-transcript': '' })
+transcript.scrollHeight = 2000
+transcript.clientHeight = 400
+const button = add('button', { 'aria-label': 'send' }, 'Send')
+const composer = add('textarea', {})
+const clickLog = []
+button.onEvent = (event) => clickLog.push(event.type)
+
+/* ---------------------------------------------------------------- *
+ * A very small React, plus the window and the event bus.
+ * ---------------------------------------------------------------- */
+
+const rendered = []
+
+const React = {
+  createElement(type, props, ...children) {
+    return { type, props: props || {}, children }
+  },
+  useReducer(_reducer, initial) {
+    return [initial, () => {}]
+  },
+  useEffect() {},
+  useMemo(fn) {
+    return fn()
+  },
+  useCallback(fn) {
+    return fn
+  },
+  useRef(value) {
+    return { current: value }
+  },
+  useState(initial) {
+    return [initial, () => {}]
+  },
+  Fragment: 'Fragment',
+}
+
+const windowListeners = new Map()
+
+const window = {
+  __ModuleLoader__: {
+    load(entry) {
+      window.loadedEntry = entry
+    },
+  },
+  addEventListener(type, listener) {
+    const list = windowListeners.get(type) || []
+    list.push(listener)
+    windowListeners.set(type, list)
+  },
+  removeEventListener(type, listener) {
+    const list = windowListeners.get(type) || []
+    windowListeners.set(
+      type,
+      list.filter((entry) => entry !== listener),
+    )
+  },
+  getComputedStyle: () => ({
+    visibility: 'visible',
+    display: 'block',
+    opacity: '1',
+    pointerEvents: 'auto',
+    overflowY: 'scroll',
+  }),
+  setTimeout,
+  clearTimeout,
+  requestAnimationFrame: (fn) => setTimeout(fn, 0),
+}
+
+globalThis.window = window
+globalThis.document = document
+globalThis.MouseEvent = class MouseEvent {
+  constructor(type, init) {
+    this.type = type
+    Object.assign(this, init)
+  }
+}
+globalThis.MutationObserver = class MutationObserver {
+  observe() {}
+  disconnect() {}
+}
+globalThis.Node = FakeElement
+globalThis.Element = FakeElement
+
+/** Walk the element tree React produced and collect the component nodes. */
+function collectComponents(node, out) {
+  if (node === null || node === undefined || typeof node === 'string') return out
+  if (Array.isArray(node)) {
+    for (const child of node) collectComponents(child, out)
+    return out
+  }
+  if (typeof node.type === 'function') out.push(node)
+  if (Array.isArray(node.children)) for (const child of node.children) collectComponents(child, out)
+  return out
+}
+
+function fireKey(event) {
+  const listeners = windowListeners.get('keydown') || []
+  let prevented = false
+  let stopped = false
+  const full = {
+    preventDefault: () => {
+      prevented = true
+      event.defaultPrevented = true
+    },
+    stopImmediatePropagation: () => {
+      stopped = true
+    },
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    metaKey: false,
+    target: body,
+    ...event,
+  }
+  for (const listener of listeners) listener(full)
+  return { prevented, stopped }
+}
+
+/* ---------------------------------------------------------------- *
+ * Run the module and drive it.
+ * ---------------------------------------------------------------- */
+
+const evaluated = new Function('window', 'document', 'React', source)
+const captured = {}
+window.__ModuleLoader__ = { load: (entry) => Object.assign(captured, entry) }
+evaluated(window, document, React)
+
+assert.equal(captured.id, '@aman/dsh-vim-nav', 'the module id must match the bundle name')
+assert.equal(typeof captured.factory, 'function', 'the module must export a factory')
+
+const registered = []
+let injectKey = ''
+const context = {
+  logger: { info() {}, warn() {}, error() {} },
+  effect(fn) {
+    const dispose = fn()
+    return () => dispose && dispose()
+  },
+  slots: {
+    inject(key, callback) {
+      injectKey = key
+      const dispose = callback()
+      injectKey = ''
+      return () => dispose && dispose()
+    },
+    register(options, component) {
+      registered.push({ slot: injectKey, options, component })
+      return () => {}
+    },
+  },
+  shortcuts: {
+    register(command) {
+      registered.push({ command })
+      return () => {}
+    },
+  },
+}
+
+const plugin = captured.factory((name) => {
+  if (name === 'react') return React
+  throw new Error(`the client half required an unexpected module: ${name}`)
+})
+
+assert.deepEqual(plugin.inject, ['slots'], 'the declared injection list')
+
+plugin.apply(context)
+
+assert.equal(registered.length, 4, 'three slot registrations and one optional command')
+const hud = registered.find((entry) => entry.options && entry.options.id === 'vim-nav.hud')
+const hints = registered.find((entry) => entry.options && entry.options.id === 'vim-nav.hints')
+const help = registered.find((entry) => entry.options && entry.options.id === 'vim-nav.help')
+assert.ok(hud, 'the HUD registers')
+assert.ok(hints, 'the hint layer registers')
+assert.ok(help, 'the help panel registers')
+assert.equal(hud.slot, 'conversation.composer.dock')
+assert.equal(hints.slot, 'shell.overlay')
+assert.ok(registered.some((entry) => entry.command), 'the optional toggle command is attempted')
+
+const { state, arm, collectRows, collectHints } = plugin.__vimnav
+
+// The layer is inert until it is armed.
+let result = fireKey({ key: 'j', code: 'KeyJ' })
+assert.equal(result.prevented, false, 'a bare j is not stolen while the layer is off')
+assert.equal(state.armed, false)
+
+// Ctrl+Space arms it.
+result = fireKey({ key: ' ', code: 'Space', ctrlKey: true })
+assert.equal(result.prevented, true, 'the entry chord is consumed')
+assert.equal(state.armed, true, 'the entry chord arms the layer')
+
+// Rows are found, and j/k move the cursor over them. Arming parks the cursor on
+// the first row, so the first j advances rather than starts.
+assert.equal(collectRows().length, 2, 'two sidebar rows are visible to the cursor')
+assert.ok(rowA.hasAttribute('data-vimnav-current'), 'arming parks the cursor on the first row')
+result = fireKey({ key: 'j', code: 'KeyJ' })
+assert.equal(result.prevented, true, 'j is consumed while armed')
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'j moves the cursor to the next row')
+fireKey({ key: 'k', code: 'KeyK' })
+assert.ok(rowA.hasAttribute('data-vimnav-current'), 'k moves it back up')
+
+// Enter activates whatever the cursor is on.
+rowA.onEvent = null
+fireKey({ key: 'Enter', code: 'Enter' })
+assert.ok(rowA.dispatched.includes('click'), 'Enter clicks the row under the cursor')
+
+// f opens hint mode, and a label clicks its target.
+fireKey({ key: 'f', code: 'KeyF' })
+assert.equal(state.mode, 'hint', 'f opens hint mode')
+const hintCount = state.hints.length
+assert.ok(hintCount >= 3, `hints are collected (got ${hintCount})`)
+const wanted = state.hints.find((hint) => hint.element === button)
+assert.ok(wanted, 'the send button gets a label')
+for (const character of wanted.label) fireKey({ key: character, code: `Key${character.toUpperCase()}` })
+assert.equal(state.mode, 'normal', 'picking a label leaves hint mode')
+assert.ok(clickLog.includes('click'), 'the label clicked its target')
+assert.equal(clickLog.filter((type) => type === 'click').length, 1, 'and clicked it once')
+
+// The composer keeps its keys: with focus in a text field nothing is consumed,
+// and hint mode refuses to open there so the layer never looks armed while the
+// composer is ignoring its keys.
+document.activeElement = composer
+fireKey({ key: 'f', code: 'KeyF', target: composer })
+assert.notEqual(state.mode, 'hint', 'hint mode does not open while a text field has focus')
+result = fireKey({ key: 'j', code: 'KeyJ', target: composer })
+assert.equal(result.prevented, false, 'a text field keeps bare letters')
+document.activeElement = body
+
+document.activeElement = body
+
+// Esc leaves a mode, and only then disarms.
+fireKey({ key: 'f', code: 'KeyF' })
+assert.equal(state.mode, 'hint', 'f reopens hint mode')
+fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.mode, 'normal', 'the first Esc leaves hint mode')
+assert.equal(state.armed, true, 'and leaves the layer armed')
+fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.armed, false, 'Esc from normal mode disarms')
+
+// The transcript keys scroll the scroller they found.
+arm()
+transcript.scrollCalls.length = 0
+fireKey({ key: 'G', code: 'KeyG' })
+assert.ok(transcript.scrollCalls.length > 0, 'G scrolls the transcript')
+fireKey({ key: 'g', code: 'KeyG' })
+fireKey({ key: 'g', code: 'KeyG' })
+assert.ok(
+  transcript.scrollCalls.some(([, options]) => options && options.top === 0),
+  'g g scrolls back to the top',
+)
+
+// Every registered component renders without throwing, in hint mode so the
+// label layer actually draws instead of returning null.
+arm()
+fireKey({ key: 'f', code: 'KeyF' })
+for (const entry of [hud, hints, help]) {
+  const tree = entry.component({ useVimNavState: () => state })
+  const nodes = []
+  collectComponents(tree, nodes)
+  for (const node of nodes) node.type(node.props)
+  rendered.push(entry.options.id)
+}
+fireKey({ key: 'Escape', code: 'Escape' })
+fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.armed, false, 'the layer ends the test disarmed')
+
+assert.equal(state.ready, true, 'the layer reports itself ready')
+
+console.log('client.js smoke test passed: module id, injection, HUD/hint/help registration,')
+console.log('entry chord, row cursor, hint labels, text-field pass-through, Esc, transcript scroll,')
+console.log(`and component render (${rendered.join(', ')}, ${state.rowsLabel}).`)

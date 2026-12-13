@@ -1,0 +1,8 @@
+# vim-nav — the Loader row.
+#
+# The row id is a Cordis loader key, not the package name, so it must not change
+# between installs: a new id would add a second row instead of reconciling the
+# existing one. The package name is what resolves the plugin itself.
+- insert:
+    - id: vim-nav
+      name: '@aman/dsh-vim-nav'
