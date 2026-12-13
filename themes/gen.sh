@@ -229,6 +229,15 @@ run '~/.config/tmux/plugins/catppuccin/tmux/catppuccin.tmux'
 # its colors have to travel on the tmux option.
 run 'tmux set-option -g @sessionx-additional-options "--color=bg:$sx_bg,fg:$P_fg,hl:$P_blue,bg+:$P_bg_highlight,fg+:$P_fg,hl+:$P_cyan,header:$P_magenta,info:$P_comment,pointer:$P_cyan,marker:$P_green,spinner:$P_cyan,prompt:$P_blue,query:$P_fg"'
 
+# ...but setting the option is not enough on its own. sessionx reads it once,
+# while the plugin loads, and freezes the result into @sessionx-_built-fzf-opts
+# (sessionx.tmux stores it as "declare -p fzf_opts"); sessionx.sh evals that
+# cache at launch and never looks at @sessionx-additional-options again. So a
+# flip used to leave the picker in the previous palette until prefix + r
+# re-sourced every plugin. Loading the plugin again is exactly what a reload
+# does for it, and it is idempotent.
+run '~/.config/tmux/plugins/tmux-sessionx/sessionx.tmux'
+
 # catppuccin options must be set again and the plugin run again, per
 # https://github.com/catppuccin/tmux/blob/main/docs/tutorials/03-resetting-theme.md
 set -g @catppuccin_flavor '$P_catppuccin'
