@@ -81,6 +81,15 @@ return {
         default = { "lsp", "path", "snippets", "buffer", "bibtex" },
         per_filetype = {
           markdown = { "lsp", "path", "snippets", "buffer", "obsidian" },
+          -- typr (nvzone/typr, typing practice) opens its drill buffer as
+          -- ft=typr. An entry here without `inherit_defaults` replaces
+          -- sources.default instead of extending it, so the drill buffer
+          -- resolves to zero providers: no menu and no ghost text over the
+          -- words you are being timed on. blink itself stays enabled, so its
+          -- keymaps still fall back to the original mapping. typr's own
+          -- `require("cmp").setup.buffer { enabled = false }` is a no-op here,
+          -- because nvim-cmp is not installed and blink.cmp is the engine.
+          typr = {},
         },
         providers = {
           obsidian = {
