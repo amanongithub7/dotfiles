@@ -860,6 +860,7 @@ window.__ModuleLoader__.load({
       // The HUD lives under the composer: a slot that already allocates space,
       // rather than a second application appended to the body.
       if (ctx.slots?.inject !== undefined && ctx.slots?.register !== undefined) {
+        ctx.logger?.info?.('vim-nav: registering conversation.composer.dock + shell.overlay')
         disposers.push(
           ctx.slots.inject('conversation.composer.dock', () =>
             ctx.slots.register({ id: 'vim-nav.hud', order: 40 }, Hud),
