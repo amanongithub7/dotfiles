@@ -17,7 +17,7 @@ purge_maps = vim.schedule_wrap(function()
     "<leader>,", -- duplicate of <leader>b buffers picker
     "<leader>-",
     "<leader>|", -- splits moved into <leader>w group
-    "<leader>t", -- global empty +test marker (python-scoped below)
+    "<leader>t", -- LazyVim's empty +test marker (group relabelled "todo" below)
     "<leader>bb",
     "<leader>bd",
     "<leader>bD",
@@ -75,9 +75,11 @@ purge_maps = vim.schedule_wrap(function()
     "<leader><tab>f",
     "<leader><tab>l",
     "<leader><tab>o", -- tabs unused
-    -- neotest: scenario-scoped maps are created per-buffer below
+    -- neotest keys are kept clear here even though LazyVim's test extra is not
+    -- enabled; the scenario maps live on <localleader>t in python buffers.
+    -- <leader>td is deliberately NOT purged: dooing owns it (global todo
+    -- window), and deleting it here killed the plugin's map 2s after startup.
     "<leader>ta",
-    "<leader>td",
     "<leader>to",
     "<leader>tO",
     "<leader>tr",
@@ -232,46 +234,61 @@ vim.keymap.set({ "n", "v" }, "<leader>mc", "<cmd>BookmarksCommands<cr>", { desc 
 vim.keymap.set({ "n", "v" }, "<leader>md", "<cmd>BookmarksDesc<cr>", { desc = "Add Bookmark Description" })
 vim.keymap.set({ "n", "v" }, "<leader>mt", "<cmd>BookmarksTree<cr>", { desc = "Bookmarks Tree" })
 
--- neotest: only exist in python buffers
+-- neotest: only exist in python buffers, on <localleader>t so the global
+-- <leader>t group stays dooing's
 vim.api.nvim_create_autocmd("FileType", {
   pattern = "python",
   callback = function(args)
     local map = function(lhs, rhs, desc)
       vim.keymap.set("n", lhs, rhs, { buffer = args.buf, desc = desc })
     end
-    map("<leader>tr", function()
+    map("<localleader>tr", function()
       require("neotest").run.run()
     end, "Run Nearest Test")
-    map("<leader>tT", function()
+    map("<localleader>tT", function()
       require("neotest").run.run(vim.fn.expand("%"))
     end, "Run All Tests in File")
-    map("<leader>tl", function()
+    map("<localleader>tl", function()
       require("neotest").run.run_last()
     end, "Re-run Last Test")
-    map("<leader>ts", function()
+    map("<localleader>ts", function()
       require("neotest").summary.toggle()
     end, "Toggle Test Summary")
-    map("<leader>ta", function()
+    map("<localleader>ta", function()
       require("neotest").run.attach()
     end, "Attach to Test")
-    map("<leader>td", function()
+    map("<localleader>td", function()
       require("neotest").run.run({ strategy = "dap" })
     end, "Debug Nearest Test")
-    map("<leader>to", function()
+    map("<localleader>to", function()
       require("neotest").output.open()
     end, "Show Test Output")
-    map("<leader>tO", function()
+    map("<localleader>tO", function()
       require("neotest").output_panel.toggle()
     end, "Toggle Output Panel")
-    map("<leader>tS", function()
+    map("<localleader>tS", function()
       require("neotest").run.stop()
     end, "Stop Test")
-    map("<leader>tw", function()
+    map("<localleader>tw", function()
       require("neotest").watch.toggle()
     end, "Toggle Watch")
+    -- LazyVim's test extra (lazyvim.json) re-registers its global <leader>t*
+    -- keys when neotest loads on the first python buffer, which happens after
+    -- the one-shot startup purge; run it once more so <leader>t stays dooing's.
+    -- Its <leader>td ("Debug Nearest") lands on dooing's global toggle too, so
+    -- that one is replaced with dooing's map after the purge.
+    vim.defer_fn(function()
+      purge_maps()
+      local existing = vim.fn.maparg("<leader>td", "n", false, true)
+      if existing.desc == "Debug Nearest" then
+        vim.keymap.set("n", "<leader>td", function()
+          require("dooing").open_global_todo()
+        end, { desc = "Toggle Global Todo List" })
+      end
+    end, 200)
     vim.schedule(function()
       require("which-key").add({
-        { "<leader>t", group = "test", icon = "󰙨", buffer = args.buf },
+        { "<localleader>t", group = "test", icon = "󰙨", buffer = args.buf },
       })
     end)
   end,
@@ -289,6 +306,7 @@ vim.schedule(function()
     { "<leader>o", group = "opencode", icon = { icon = "󱙺", color = "green" } },
     { "<leader>G", group = "GitHub", icon = "󰊤" },
     { "<leader>z", group = "Zotero", icon = vim.fn.nr2char(0xf02d) },
+    { "<leader>t", group = "todo", icon = "󰄱" },
     { "<leader>od", group = "diff", icon = "󰊢" },
     { "<leader>?", desc = "Buffer Local Keymaps", icon = "󰋗" },
     { "<leader>w", group = "windows", icon = "󰖲" },
