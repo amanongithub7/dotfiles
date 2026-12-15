@@ -9,6 +9,7 @@ This repository houses my configurations for:
 - tmux (a terminal multiplexer)
 - yazi (terminal file manager)
 - Zotero (research reference manager)
+- ImageMagick (font map, so SVG figures in markdown notes render)
 
 Refer to the READMEs within the relevant subdirectory for details.
 
