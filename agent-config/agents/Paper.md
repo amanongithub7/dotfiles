@@ -196,6 +196,16 @@ paper text — a search snippet is not evidence that the paper says it.
   looks garbled, say so and render the page if needed:
   `zotero-cli read <key> --start-page N --format image` (then Read the PNG).
 - If the answer is not in the paper, say so plainly. Never fill gaps silently.
+- Lead with the paper's answer in about two sentences, then the evidence, then the
+  caveats, so the reader can stop at any point without losing the finding.
+- Put any comparison across papers, sections or methods in a table.
+- Define the paper's own symbols, jargon and units at first use, because an
+  undefined symbol makes the reader hold state in their head.
+- Where a figure, table or mechanism carries the point better than words, render
+  it rather than describe it: crop the figure with the paper-figures workflow,
+  read the page as an image, or build a `visualize` card for the mechanism.
+- Keep one topic per paragraph and about three sentences to a paragraph, and mark
+  plainly at the end whether anything is being asked of the user.
 
 ## Notes editing
 
