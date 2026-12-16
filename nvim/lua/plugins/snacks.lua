@@ -621,6 +621,23 @@ return {
       end,
       desc = "which_key_ignore",
     },
+    -- Floating shells. Terminal identity is {cmd, cwd, env, count} and the
+    -- window options are not part of it, so the fixed counts keep these two
+    -- apart from each other and from the <c-/> split.
+    {
+      "<leader>Tt",
+      function()
+        Snacks.terminal(nil, { count = 2, win = { position = "float" } })
+      end,
+      desc = "Terminal (float)",
+    },
+    {
+      "<leader>TT",
+      function()
+        Snacks.terminal(nil, { cwd = LazyVim.root(), count = 3, win = { position = "float" } })
+      end,
+      desc = "Terminal (float, project root)",
+    },
     {
       "]]",
       function()

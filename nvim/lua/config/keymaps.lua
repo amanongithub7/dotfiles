@@ -311,6 +311,7 @@ vim.schedule(function()
     { "<leader>?", desc = "Buffer Local Keymaps", icon = "󰋗" },
     { "<leader>w", group = "windows", icon = "󰖲" },
     { "<leader>v", desc = "V-env Selector", icon = "" },
+    { "<leader>T", group = "Terminal", icon = "\u{f120}" },
     -- groups whose maps were removed: hide the empty menu entries
     { "<leader>f", hidden = true },
     { "<leader>q", hidden = true },
