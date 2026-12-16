@@ -37,10 +37,13 @@ bundle paints it from a `<style>` rule it inserts into the document head, so the
 selected row carries an outline in the theme's brand colour while the transcript
 scrolls under it.
 
-The layer deliberately refuses to act while focus is inside a text field or a
-contenteditable region, so the composer keeps its own keys (`Enter`, `/`, `@`)
-exactly as before; `Esc` still works there, which is how a stray arming is
-recovered.
+While the layer is armed its mapped keys stay its own even with focus inside a
+text field or a contenteditable region, so `j`/`k` move the cursor rather than
+typing those letters into the field. Every unmapped key still reaches the field,
+and `Esc` leaves the layer so ordinary typing comes back in one keystroke. The
+HUD says `text field has focus, Esc to type` in that state, and `f` still refuses
+to open hint mode there, so the label letters can never be typed into the field
+by accident.
 
 ## Why it does not use `ctx.shortcuts`
 

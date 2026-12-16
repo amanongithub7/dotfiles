@@ -402,15 +402,18 @@ assert.equal(state.armed, false, 'and the layer turns off once it has gone there
 assert.ok(clickLog.includes('click'), 'the label clicked its target')
 assert.equal(clickLog.filter((type) => type === 'click').length, 1, 'and clicked it once')
 
-// The composer keeps its keys: with focus in a text field nothing is consumed,
-// and hint mode refuses to open there so the layer never looks armed while the
-// composer is ignoring its keys.
+// While armed the mapped keys stay the layer's even with focus in a text field,
+// because the mode is the point: j/k move the cursor rather than typing, an
+// unmapped letter still reaches the field, and hint mode refuses to open there
+// so the label letters can never be typed into the field by accident.
 document.activeElement = composer
 arm()
 fireKey({ key: 'f', code: 'KeyF', target: composer })
 assert.notEqual(state.mode, 'hint', 'hint mode does not open while a text field has focus')
 result = fireKey({ key: 'j', code: 'KeyJ', target: composer })
-assert.equal(result.prevented, false, 'a text field keeps bare letters')
+assert.equal(result.prevented, true, 'an armed j navigates instead of typing into the field')
+result = fireKey({ key: 'x', code: 'KeyX', target: composer })
+assert.equal(result.prevented, false, 'an unmapped letter still reaches the field')
 document.activeElement = body
 
 document.activeElement = body
@@ -455,5 +458,5 @@ assert.equal(state.ready, true, 'the layer reports itself ready')
 
 console.log('client.js smoke test passed: module id, injection, HUD/hint/help registration,')
 console.log('cursor rule in the document, entry chord, row cursor, Enter and label leaving the layer,')
-console.log('text-field pass-through, Esc, transcript scroll,')
+console.log('mapped keys winning over a focused text field, Esc, transcript scroll,')
 console.log(`and component render (${rendered.join(', ')}, ${state.rowsLabel}).`)

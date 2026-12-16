@@ -511,7 +511,7 @@ window.__ModuleLoader__.load({
       // typing: the layer would look armed while the composer silently ignored
       // its keys.
       if (isTextTarget(document.activeElement)) {
-        publish('a text field has focus — press Esc, click away, then f')
+        publish('a text field has focus, so Esc first, then f')
         return
       }
       const hints = refreshHints()
@@ -579,10 +579,10 @@ window.__ModuleLoader__.load({
         return
       }
 
-      // While armed, never steal keys from a text field. Escape is the one
-      // exception: it leaves a mode or disarms even in the composer, so a stray
-      // arming is always recoverable.
-      if (isTextTarget(event.target) && event.key !== 'Escape') return
+      // While armed, the mapped keys stay the layer's even with focus in a text
+      // field: the layer is a modal mode, and `j`/`k` moving the cursor is what
+      // the mode exists for. Every unmapped key still reaches the field, and
+      // `Esc` leaves the layer, so ordinary typing comes back in one keystroke.
 
       if (event.metaKey || event.ctrlKey || event.altKey) {
         if (event.key === 'Escape') {
@@ -830,6 +830,10 @@ window.__ModuleLoader__.load({
 
       const armed = view.armed
       const dot = armed ? '●' : '○'
+      // The mapped keys win over the field while armed, which is surprising if
+      // you are mid-sentence, so the line says how to get the keyboard back.
+      const focusNote =
+        armed && isTextTarget(document.activeElement) ? ' · text field has focus, Esc to type' : ''
       const label = armed
         ? view.mode === 'hint'
           ? `hint · type ${view.hintTyped || 'a label'}`
@@ -859,7 +863,7 @@ window.__ModuleLoader__.load({
           'span',
           { style: { opacity: 0.7 } },
           armed
-            ? `${label} · ${view.rowsLabel} · ${describeSpec(parseKeySpec(OPTIONS.keys))} · Esc`
+            ? `${label}${focusNote} · ${view.rowsLabel} · ${describeSpec(parseKeySpec(OPTIONS.keys))} · Esc`
             : `off · ${describeSpec(parseKeySpec(OPTIONS.keys))}`,
         ),
         view.lastAction
@@ -937,7 +941,16 @@ window.__ModuleLoader__.load({
         ctx.effect(() => {
           const listener = (event) => handleKeyDown(event)
           window.addEventListener('keydown', listener, true)
-          return () => window.removeEventListener('keydown', listener, true)
+          // Focus moves without a keystroke, and the HUD reports whether a text
+          // field is holding the keyboard, so that line is refreshed on focus.
+          const onFocus = () => {
+            if (state.armed) publish()
+          }
+          window.addEventListener('focusin', onFocus, true)
+          return () => {
+            window.removeEventListener('keydown', listener, true)
+            window.removeEventListener('focusin', onFocus, true)
+          }
         }),
       )
 
