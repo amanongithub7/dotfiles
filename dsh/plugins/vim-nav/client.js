@@ -859,24 +859,37 @@ window.__ModuleLoader__.load({
 
       // The HUD lives under the composer: a slot that already allocates space,
       // rather than a second application appended to the body.
+      //
+      // The list-slot catalog accepts `id`, `order` and `label`; `name` repeats
+      // the slot key exactly as the shipped plugins and the decoration template
+      // write it, and an extra field is ignored. Cordis resolves `ctx.slots`
+      // because the returned object declares `inject: ['slots']`, while reading
+      // any service this bundle did not declare throws
+      // `cannot get property "<name>" without inject` and fails the whole
+      // fiber, so this file never touches `ctx.logger`, and the one optional
+      // `ctx.shortcuts` read is contained in a try/catch whose catch body
+      // touches no service either.
       if (ctx.slots?.inject !== undefined && ctx.slots?.register !== undefined) {
-        ctx.logger?.info?.('vim-nav: registering conversation.composer.dock + shell.overlay')
         disposers.push(
           ctx.slots.inject('conversation.composer.dock', () =>
-            ctx.slots.register({ id: 'vim-nav.hud', order: 40 }, Hud),
+            ctx.slots.register({ name: 'conversation.composer.dock', id: 'vim-nav.hud', order: 40 }, Hud),
           ),
         )
       } else {
-        ctx.logger?.warn?.('vim-nav: the slots service is missing, so the HUD is not registered')
+        console.warn('vim-nav: the slots service is missing, so the HUD is not registered')
       }
 
       // The hint labels and the key list are fixed overlays, which the dock
       // slot explicitly cannot hold, so they go through the shell overlay.
       disposers.push(
-        ctx.slots.inject('shell.overlay', () => ctx.slots.register({ id: 'vim-nav.hints', order: 900 }, HintLayer)),
+        ctx.slots.inject('shell.overlay', () =>
+          ctx.slots.register({ name: 'shell.overlay', id: 'vim-nav.hints', order: 900 }, HintLayer),
+        ),
       )
       disposers.push(
-        ctx.slots.inject('shell.overlay', () => ctx.slots.register({ id: 'vim-nav.help', order: 901 }, HelpPanel)),
+        ctx.slots.inject('shell.overlay', () =>
+          ctx.slots.register({ name: 'shell.overlay', id: 'vim-nav.help', order: 901 }, HelpPanel),
+        ),
       )
 
       // The keyboard itself.
@@ -909,6 +922,10 @@ window.__ModuleLoader__.load({
         }),
       )
 
+      // The command palette entry is optional, and `shortcuts` is a sibling
+      // plugin's service that this bundle does not declare. The read is
+      // therefore contained here, and the catch body touches no service, since
+      // a throw from the catch would fail the fiber the same way.
       try {
         ctx.shortcuts?.register?.({
           id: 'vimNav.toggle',
@@ -921,7 +938,7 @@ window.__ModuleLoader__.load({
           },
         })
       } catch (error) {
-        ctx.logger?.warn?.('vim-nav: the optional toggle command was not registered', error)
+        console.warn('vim-nav: the optional toggle command was not registered', error)
       }
 
       state.ready = true

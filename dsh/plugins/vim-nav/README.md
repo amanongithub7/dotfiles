@@ -71,6 +71,50 @@ The one registration this file still attempts is the optional
 for the reason the table shows: it exists so the gesture is visible in the
 app's shortcut settings, not because it fires.
 
+## What the running app confirms
+
+The desktop build has no DevTools console attached, so the client half is
+verified from outside the page: the Client `Slots` inspect provider is a live
+read of the running window, and it answers "did the bundle register" without a
+screenshot or a restart.
+
+```
+cordis_inspect_query {
+  platform: "client", provider: "Slots", method: "listSubTree",
+  input: { root: "conversation.composer.dock" }
+}
+```
+
+After the restart on 2026-12-17 it returned `conversation.composer.dock` with
+`vim-nav.hud` at `order: 40` and `active: true`, and `shell.overlay` with
+`vim-nav.hints` at `order: 900` and `vim-nav.help` at `order: 901`, both
+`active: true`. `conversation.composer.dock` is a `session`-scoped list slot
+declared by `conversation.composer.bar`, and `shell.overlay` is the frame-wide
+floating layer; the catalog for both accepts `id`, `order` and `label`, so the
+`name` field in the registrations only mirrors the shipped call sites.
+
+Three rules come from the same source, and they are why `client.js` reads no
+other service:
+
+- A browser bundle resolves services through its own `inject` array. Reading a
+  service it did not declare throws `cannot get property "<name>" without
+  inject`, and a throw out of `apply` fails the whole fiber rather than one
+  call, which is why the returned object declares `inject: ['slots']` and the
+  optional `ctx.shortcuts` read sits inside a `try`/`catch` whose catch body
+  touches no service.
+- No shipped client bundle in the application reads `ctx.logger`, and no
+  shipped `inject` array names `logger`, so the client surface has no logger
+  service: the browser half logs with the plain `console`.
+- Sibling services do exist — `@deepseek-ai/dsh-client-ui-sidebar-right`
+  declares `shortcuts` and reads `shortcuts.closeWindow` — so a bundle that
+  does not declare one has to contain the read, which is what the
+  `vimNav.toggle` registration does.
+
+One delivery detail is worth keeping: the served artifact always follows the
+file on disk, but the boot graph's `rev` for that row only changes when the
+Host restarts, so a window reload can keep serving a cached bundle and a
+restart is what makes an edit visible.
+
 ## Layout
 
 - `index.js` — host half. Imports nothing and registers no service; it only logs
