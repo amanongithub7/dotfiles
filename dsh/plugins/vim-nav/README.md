@@ -15,12 +15,12 @@ until `Esc` disarms it. While the layer is off it touches nothing at all.
 | --- | --- |
 | `Ctrl+Space` | arm or disarm the layer |
 | `j` / `k` | move the row cursor down / up |
-| `Enter`, `o` | activate the row under the cursor |
+| `Enter`, `o` | activate the row under the cursor, then leave the layer |
 | `g g` | scroll the transcript to the newest turn |
 | `G` | jump to the oldest turn |
 | `d` / `u` | half-page down / up in the transcript |
 | `h` / `H`, `l` / `L` | move focus to the left or right column |
-| `f` | open hint mode: every visible target gets a label, type the label to click it |
+| `f` | open hint mode: every visible target gets a label, type its label to go there and leave the layer |
 | `?` | show the key list |
 | `Esc` | leave hint or help mode; from normal mode, disarm the layer |
 
@@ -29,6 +29,13 @@ Hint labels are assigned in home-row order — `s`, `d`, `f`, `g`, `h`, `j`,
 single letters run out, which is the same scheme Vimium uses. Only visible,
 enabled targets qualify, and the list is capped so a long transcript cannot
 produce a thousand labels.
+
+Type a label and the layer goes there and leaves, because there is no confirm
+key: the click is done, so an armed layer would only swallow the keys the opened
+view expects. The `j`/`k` cursor is marked with `data-vimnav-current`, and the
+bundle paints it from a `<style>` rule it inserts into the document head, so the
+selected row carries an outline in the theme's brand colour while the transcript
+scrolls under it.
 
 The layer deliberately refuses to act while focus is inside a text field or a
 contenteditable region, so the composer keeps its own keys (`Enter`, `/`, `@`)

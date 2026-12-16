@@ -300,6 +300,10 @@ window.__ModuleLoader__.load({
     }
 
     function matchingHints() {
+      // A target can vanish between the label and the key, because a popover
+      // closes or a turn collapses, and a stale entry would keep a prefix
+      // ambiguous: one letter would have two candidates, only one of them real.
+      state.hints = state.hints.filter((hint) => isVisible(hint.element))
       const typed = state.hintTyped
       if (typed === '') return state.hints
       return state.hints.filter((hint) => hint.label.startsWith(typed))
@@ -385,15 +389,26 @@ window.__ModuleLoader__.load({
 
     function activate(element) {
       if (element === null || element === undefined) return false
-      element.dispatchEvent(
-        new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window, button: 0 }),
-      )
-      element.dispatchEvent(
-        new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window, button: 0 }),
-      )
-      element.dispatchEvent(
-        new MouseEvent('click', { bubbles: true, cancelable: true, view: window, button: 0 }),
-      )
+      // A press is replayed in order, and pointer events come first: React
+      // handlers listen on them as often as on `click`, and a lone click skips
+      // the pressed state many components switch on before they open anything.
+      const base = { bubbles: true, cancelable: true, view: window, button: 0 }
+      const held = { ...base, pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 1 }
+      const PointerCtor = typeof window.PointerEvent === 'function' ? window.PointerEvent : MouseEvent
+      const pressed = [
+        [PointerCtor, 'pointerdown', held],
+        [MouseEvent, 'mousedown', held],
+        [PointerCtor, 'pointerup', { ...held, buttons: 0 }],
+        [MouseEvent, 'mouseup', { ...held, buttons: 0 }],
+        [MouseEvent, 'click', base],
+      ]
+      for (const [Ctor, type, options] of pressed) {
+        try {
+          element.dispatchEvent(new Ctor(type, options))
+        } catch {
+          /* an element that refuses one event still gets the rest */
+        }
+      }
       // A synthetic click does not move focus. Nudge it when the target wants it.
       if (typeof element.focus === 'function') {
         try {
@@ -520,13 +535,12 @@ window.__ModuleLoader__.load({
         return
       }
       if (matches.length === 1) {
+        // Type the label and you are there: no confirm key, and the layer
+        // leaves with the click so the target keeps the keyboard.
         const chosen = matches[0]
-        state.mode = 'normal'
-        state.hints = []
-        state.hintTyped = ''
         const what = describeElement(chosen.element)
+        disarm('clicked ' + what)
         activate(chosen.element)
-        publish('clicked ' + what)
         return
       }
       publish(`…${state.hintTyped} (${matches.length} left)`)
@@ -645,9 +659,13 @@ window.__ModuleLoader__.load({
         case 'o':
           if (cursorElement === null) ensureCursor()
           if (cursorElement !== null) {
-            const what = describeElement(cursorElement)
-            activate(cursorElement)
-            publish('opened ' + what)
+            const target = cursorElement
+            const what = describeElement(target)
+            // The layer leaves as soon as the target is taken, because the
+            // click is done: staying armed would only swallow the keys the
+            // opened view expects next.
+            disarm('opened ' + what)
+            activate(target)
           } else {
             publish('no row selected')
           }
@@ -703,11 +721,11 @@ window.__ModuleLoader__.load({
 
     const KEYMAP = [
       ['j / k', 'next / previous row'],
-      ['Enter or o', 'open the selected row'],
+      ['Enter or o', 'open the selected row, then leave the layer'],
       ['g g / G', 'top / newest turn'],
       ['d / u', 'half page down / up'],
       ['h / l', 'jump to the left / right sidebar'],
-      ['f', 'label every click target, then type a label'],
+      ['f', 'type a label to go there, then leave the layer'],
       ['?', 'this list'],
       ['Esc', 'leave the layer'],
     ]
@@ -890,6 +908,28 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('shell.overlay', () =>
           ctx.slots.register({ name: 'shell.overlay', id: 'vim-nav.help', order: 901 }, HelpPanel),
         ),
+      )
+
+      // The cursor box and the overlay chrome are real document rules rather
+      // than inline styles, because `outline` and the theme's custom properties
+      // only resolve from a rule that lives in the document. Without this the
+      // `j`/`k` cursor sets its attribute on a row that never shows a box.
+      disposers.push(
+        ctx.effect(() => {
+          if (typeof document.createElement !== 'function') return undefined
+          const style = document.createElement('style')
+          style.setAttribute('data-vimnav', 'style')
+          style.textContent = CURSOR_CSS
+          const host = document.head || document.body
+          host?.appendChild(style)
+          return () => {
+            try {
+              style.remove()
+            } catch {
+              /* a harness element without remove() keeps the node; harmless */
+            }
+          }
+        }),
       )
 
       // The keyboard itself.

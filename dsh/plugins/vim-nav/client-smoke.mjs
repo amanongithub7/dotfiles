@@ -138,6 +138,8 @@ function matches(element, parts) {
 
 const body = new FakeElement('body')
 const documentElement = new FakeElement('html')
+/** Style elements the layer inserts, so the cursor rule can be asserted. */
+const styleNodes = []
 const document = {
   body,
   documentElement,
@@ -145,6 +147,7 @@ const document = {
   createElement: (tag) => {
     const element = new FakeElement(tag)
     element.ownerDocument = document
+    if (tag === 'style') styleNodes.push(element)
     return element
   },
   querySelector: (selector) => body.querySelector(selector),
@@ -348,6 +351,12 @@ assert.equal(hud.slot, 'conversation.composer.dock')
 assert.equal(hints.slot, 'shell.overlay')
 assert.ok(registered.some((entry) => entry.command), 'the optional toggle command is attempted')
 
+// The cursor box is a document rule rather than an inline style, so it has to
+// actually land in the document: the j/k cursor is otherwise invisible.
+assert.equal(styleNodes.length, 1, 'the layer inserts one style element')
+assert.equal(styleNodes[0].parentElement, body, 'and puts it in the document')
+assert.match(styleNodes[0].textContent, /\[data-vimnav-current\]/, 'carrying the cursor rule')
+
 const { state, arm, collectRows, collectHints } = plugin.__vimnav
 
 // The layer is inert until it is armed.
@@ -370,12 +379,17 @@ assert.ok(rowB.hasAttribute('data-vimnav-current'), 'j moves the cursor to the n
 fireKey({ key: 'k', code: 'KeyK' })
 assert.ok(rowA.hasAttribute('data-vimnav-current'), 'k moves it back up')
 
-// Enter activates whatever the cursor is on.
+// Enter activates whatever the cursor is on, and the layer turns off with it:
+// the click is done, so an armed layer would only swallow the keys the opened
+// view expects next.
 rowA.onEvent = null
 fireKey({ key: 'Enter', code: 'Enter' })
 assert.ok(rowA.dispatched.includes('click'), 'Enter clicks the row under the cursor')
+assert.equal(state.armed, false, 'Enter leaves the layer once the row is open')
+assert.equal(rowA.hasAttribute('data-vimnav-current'), false, 'and clears the cursor box')
 
-// f opens hint mode, and a label clicks its target.
+// f opens hint mode, and a label clicks its target and leaves the layer.
+arm()
 fireKey({ key: 'f', code: 'KeyF' })
 assert.equal(state.mode, 'hint', 'f opens hint mode')
 const hintCount = state.hints.length
@@ -384,6 +398,7 @@ const wanted = state.hints.find((hint) => hint.element === button)
 assert.ok(wanted, 'the send button gets a label')
 for (const character of wanted.label) fireKey({ key: character, code: `Key${character.toUpperCase()}` })
 assert.equal(state.mode, 'normal', 'picking a label leaves hint mode')
+assert.equal(state.armed, false, 'and the layer turns off once it has gone there')
 assert.ok(clickLog.includes('click'), 'the label clicked its target')
 assert.equal(clickLog.filter((type) => type === 'click').length, 1, 'and clicked it once')
 
@@ -391,6 +406,7 @@ assert.equal(clickLog.filter((type) => type === 'click').length, 1, 'and clicked
 // and hint mode refuses to open there so the layer never looks armed while the
 // composer is ignoring its keys.
 document.activeElement = composer
+arm()
 fireKey({ key: 'f', code: 'KeyF', target: composer })
 assert.notEqual(state.mode, 'hint', 'hint mode does not open while a text field has focus')
 result = fireKey({ key: 'j', code: 'KeyJ', target: composer })
@@ -438,5 +454,6 @@ assert.equal(state.armed, false, 'the layer ends the test disarmed')
 assert.equal(state.ready, true, 'the layer reports itself ready')
 
 console.log('client.js smoke test passed: module id, injection, HUD/hint/help registration,')
-console.log('entry chord, row cursor, hint labels, text-field pass-through, Esc, transcript scroll,')
+console.log('cursor rule in the document, entry chord, row cursor, Enter and label leaving the layer,')
+console.log('text-field pass-through, Esc, transcript scroll,')
 console.log(`and component render (${rendered.join(', ')}, ${state.rowsLabel}).`)
