@@ -194,3 +194,8 @@ source ~/.zsh_functions/venv_wrapper.sh
 # `pyenv local` / `pyenv global` and all shims still work.
 export PYENV_ROOT="$HOME/.pyenv"
 export PATH="$PYENV_ROOT/bin:$PYENV_ROOT/shims:$PATH"
+
+# always enter a tmux session when a z shell is initialized
+if command -v tmux &> /dev/null && [ -z "$TMUX" ]; then
+  tmux new-session -A -s default
+fi
