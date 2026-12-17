@@ -1075,10 +1075,10 @@ window.__ModuleLoader__.load({
       }
 
       // While armed, the mapped keys stay the layer's even with focus in a text
-      // field: the layer is a modal mode, and `j`/`k` moving the cursor is what
-      // the mode exists for. Every unmapped key still reaches the field, and
-      // `Esc` leaves the layer, so ordinary typing comes back in one keystroke.
-
+      // field: the layer is a modal mode, and `j`/`k` moving the cursor or
+      // `Space` opening the leap is what the mode exists for. Every unmapped key
+      // still reaches the field, and `Esc` leaves the layer, so ordinary typing
+      // comes back in one keystroke.
       if (event.metaKey || event.ctrlKey || event.altKey) {
         if (event.key === 'Escape') {
           event.preventDefault()
@@ -1167,10 +1167,10 @@ window.__ModuleLoader__.load({
           else publish('no row selected')
           return true
         case ' ':
-          // A space typed into a focused field belongs to the field. Swallowing
-          // it to open the leap would cost more than the leap is worth, so this
-          // one key defers to the caret the way every unmapped key does.
-          if (isTextTarget(document.activeElement)) return false
+          // Space is the leap everywhere in this layer, focused composer or not.
+          // A key that means one thing in one state and another thing in another
+          // state is worse than a stolen space, and the pill advertises
+          // `Space leap` in every state; Esc gets the caret back in one stroke.
           if (OPTIONS.leap) openLeap()
           else publish('leap is off')
           return true

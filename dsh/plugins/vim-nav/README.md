@@ -42,11 +42,16 @@ scrolls under it.
 
 While the layer is armed its mapped keys stay its own even with focus inside a
 text field or a contenteditable region, so `j`/`k` move the cursor rather than
-typing those letters into the field. Every unmapped key still reaches the field,
-and `Esc` leaves the layer so ordinary typing comes back in one keystroke. The
-pill says `text field has focus · Esc to type` in that state, and `f` still
-refuses to open hint mode there, so the label letters can never be typed into the
-field by accident.
+typing those letters into the field, and `Space` opens the leap rather than the
+field taking a space. Every unmapped key still reaches the field, and `Esc`
+leaves the layer so ordinary typing comes back in one keystroke. The pill says
+`text field has focus · Esc to type` in that state, and `f` still refuses to
+open hint mode there, so the label letters can never be typed into the field by
+accident. One consequence is deliberate: while the layer is armed you cannot
+type a space into the composer, so writing a message with the layer on means
+pressing `Esc` first and arming again afterwards. The alternative, letting one
+key mean the leap in an empty field and a space in a filled one, was rejected
+because the pill advertises `Space leap` in every state.
 
 ## When Enter folds instead of opening
 

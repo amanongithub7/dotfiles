@@ -469,6 +469,12 @@ result = fireKey({ key: 'j', code: 'KeyJ', target: composer })
 assert.equal(result.prevented, true, 'an armed j navigates instead of typing into the field')
 result = fireKey({ key: 'x', code: 'KeyX', target: composer })
 assert.equal(result.prevented, false, 'an unmapped letter still reaches the field')
+result = fireKey({ key: ' ', code: 'Space', target: composer })
+assert.equal(result.prevented, true, 'an armed Space is the leap, not a space typed into the field')
+assert.equal(state.mode, 'leap', 'because the pill advertises Space in every state')
+fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.mode, 'normal', 'and one Esc backs out of the leap')
+assert.equal(state.armed, true, 'with the layer still armed')
 document.activeElement = body
 
 document.activeElement = body
