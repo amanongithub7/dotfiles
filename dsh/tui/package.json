@@ -1,0 +1,31 @@
+{
+  "name": "dsh-profile-dsh-tui",
+  "private": true,
+  "dependencies": {
+    "@aman/dsh-personal-presets": "link:/Users/aman/dotfiles/agent-config/dsh/bundle",
+    "@aman/dsh-research-tools": "link:/Users/aman/dotfiles/dsh/plugins/research-tools",
+    "@aman/dsh-vim-nav": "link:/Users/aman/dotfiles/dsh/plugins/vim-nav",
+    "@deepseek-harness-tui/dsh-tui": "^0.21.3",
+    "@liustack/modlens": "3.27.2",
+    "billion-context": "0.1.219",
+    "dsh-cost-meter": "1.9.58",
+    "dsh-deja": "0.23.5",
+    "dsh-free-search": "0.9.31"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-harness-tui/dsh-tui",
+        "@aman/dsh-research-tools",
+        "@aman/dsh-personal-presets",
+        "@aman/dsh-vim-nav",
+        "@liustack/modlens",
+        "billion-context",
+        "dsh-cost-meter",
+        "dsh-deja",
+        "dsh-free-search"
+      ]
+    }
+  }
+}

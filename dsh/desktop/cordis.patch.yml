@@ -1,11 +1,6 @@
 # Your patch layer for this dsh profile, applied after every bundle layer:
 # a top-level YAML array of loader patch entries (id-targeted config
 # overrides, disables, and insert lists; `!!js` expressions allowed).
-- id: agent-default-model
-  name: "@deepseek-ai/dsh-agent-default-model"
-  config:
-    provider: paratera
-    model: DeepSeek-V4.1-Flash
 - id: ui-settings-account
   name: "@deepseek-ai/dsh-client-ui-settings-account"
   config:
@@ -13,27 +8,112 @@
     step: done
     purpose: both
     process: standard
-    completion: completed
-    usage: detailed
-    developerTools: true
+    completion: skipped
+    usage: compact
+    developerTools: false
 - id: ui-chat
   name: "@deepseek-ai/dsh-client-ui-chat"
   config:
     transcriptView: standard
-    performanceUsage: detailed
+    performanceUsage: compact
 - id: ui-settings
   name: "@deepseek-ai/dsh-client-ui-settings"
   config:
-    enabled: true
-- id: session-log-deepseek
-  name: "@deepseek-ai/dsh-session-log-deepseek"
-  config:
     enabled: false
+- id: ui-skin-claude-style
+  name: dsh-claude-style
+  config:
+    conversationWidth: "1"
+    sidebarEntries: true
+    turnNav: true
+    brand: deepseek
+    sidebarBrand: false
+    customAccent: ""
+    customCanvasLight: ""
+    customCanvasDark: ""
+    customCode: ""
+    inlineCodeColor: palette
+    motion: system
+    statusMotion: wash
+    collapseFooter: false
+    modelPicker: true
+    username: Sinwar
+    pageZoom: "103"
+    sodium: on
+    homeRipple: false
+    backgroundOpacity: "0"
+    typeface: host
+    fontUi:
+      - system-ui
+    fontCode:
+      - SF Mono
+    composerBottomGap: theme
+    permissionsControl: true
+    statsPosition: off
+    contextDisplay: pie
+    workspaceView: true
+    sidebarSearch: true
+    searchStyle: standalone
+    sidebarLayout: relaxed
+    ongoingIndicator: breathe
+    ongoingIndicatorSide: left
+    chatAnimations: true
+    answerAnchor: true
+    caretMotion: off
+    soundCues: soft
+    systemNotifications: true
+- id: web
+  name: "@deepseek-ai/dsh-web"
+  config:
+    # `ddg` here is dsh-free-search's FIXED provider id, not "use DuckDuckGo".
+    # That plugin registers itself as the master routing provider and picks the
+    # real engine from its own `provider` setting (auto by default), with
+    # cross-engine fallback.
+    #
+    # Previously `deepseek-search-api`, which pinned web_search to DeepSeek's
+    # /v1/tools/search. That endpoint bills the DEEPSEEK_API_KEY credential,
+    # which currently holds a Tavily key by mistake, so every web_search call
+    # failed with HTTP 401 while the plugin's 27 working engines sat unused —
+    # dsh-free-search deliberately refuses to take over a provider that was
+    # chosen explicitly. Changed 2026-11-21.
+    #
+    # If dsh-free-search is ever disabled or uninstalled, REMOVE this line
+    # entirely rather than leaving it: the provider would no longer be
+    # registered and every search would fail with
+    # 'configured web provider "ddg" is not registered'. Leaving the field
+    # unset lets the shipped default apply instead.
+    searchProvider: ddg
+    fetchProvider: fs-quality-fetch
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: modlens-paratera
+    model: DeepSeek-V4.1-Flash
 - id: llm-pi-ai
   name: "@deepseek-ai/dsh-llm-pi-ai"
   config:
     providers:
+      paratera:
+        apiKeyEnv: PARATERA_API_KEY
+        api: openai-completions
+        baseURL: https://llmapi.paratera.com/v1
+        models:
+          - id: DeepSeek-V4.1-Flash
+            name: DeepSeek-V4.1-Flash
+          - id: GLM-5.3-Flash
+            name: GLM-5.3-Flash
+          - id: Kimi-K3
+            name: Kimi-K3
+          - id: Qwen3.8-Flash
+            name: Qwen3.8-Flash
+          - id: Qwen3.8-Max
+            name: Qwen3.8-Max
+          - id: DeepSeek-V4-Flash-Vision-Exp
+            name: DeepSeek-V4-Flash-Vision-Exp
+          - id: DeepSeek-V4-Pro-0813
+            name: DeepSeek-V4-Pro-0813
       openrouter:
+        apiKeyEnv: OPENROUTER_API_KEY
         models:
           - id: ~deepseek/deepseek-flash-latest
             name: "DeepSeek: DeepSeek Flash Latest"
@@ -42,98 +122,59 @@
             input:
               - text
               - image
+          - id: ~deepseek/deepseek-pro-latest
+            name: "DeepSeek: DeepSeek Pro Latest"
+            contextWindow: 1048576
+            maxTokens: 393216
+            input:
+              - text
+          - id: ~moonshotai/kimi-latest
+            name: "MoonshotAI: Kimi Latest"
+            contextWindow: 1048576
+            maxTokens: 131072
+            input:
+              - text
+              - image
           - id: ~z-ai/glm-flash-latest
             name: "Z.ai: GLM Flash Latest"
             contextWindow: 1048576
-            maxTokens: 131072
+            maxTokens: 943718
             input:
               - text
               - image
           - id: ~z-ai/glm-latest
             name: "Z.ai: GLM Latest"
             contextWindow: 1048576
-            maxTokens: 943718
-            input:
-              - text
-          - id: deepseek/deepseek-v4-flash-0731
-            name: "DeepSeek: DeepSeek V4 Flash 0731"
-            contextWindow: 1048576
-            maxTokens: 943718
-            input:
-              - text
-          - id: moonshotai/kimi-k3
-            name: "MoonshotAI: Kimi K3"
-            contextWindow: 1048576
             maxTokens: 131072
             input:
               - text
-              - image
-          - id: moonshotai/kimi-k3:batch
-            name: "MoonshotAI: Kimi K3 (batch)"
-            contextWindow: 1048576
+          - id: deepseek/deepseek-chat
+            name: "DeepSeek: DeepSeek V3"
+            contextWindow: 163840
             maxTokens: 16384
             input:
               - text
-              - image
-          - id: qwen/qwen3.8-max-prime
-            name: "Qwen: Qwen3.8 Max Prime"
-            contextWindow: 1000000
-            maxTokens: 131072
+          - id: mistralai/mistral-large
+            name: Mistral Large
+            contextWindow: 128000
+            maxTokens: 102400
             input:
               - text
-              - image
-          - id: qwen/qwen3.8-omni-flash
-            name: "Qwen: Qwen3.8 Omni Flash"
-            contextWindow: 1000000
-            maxTokens: 131072
+          - id: mistralai/mistral-nemo
+            name: "Mistral: Mistral Nemo"
+            contextWindow: 131072
+            maxTokens: 16384
             input:
               - text
-              - image
-        apiKeyEnv: OPENROUTER_API_KEY
-      paratera:
-        displayName: paratera
-        apiKeyEnv: PARATERA_API_KEY
-        api: openai-completions
-        baseURL: https://llmapi.paratera.com/v1
-        models:
-          - id: DeepSeek-V4-Flash-0731
-            name: DeepSeek-V4-Flash-0731
-          - id: DeepSeek-V4.1-Flash
-            name: DeepSeek-V4.1-Flash
-          - id: GLM-5.3
-            name: GLM-5.3
-          - id: GLM-5.3-Flash
-            name: GLM-5.3-Flash
-          - id: Kimi-K3
-            name: Kimi-K3
-# Pin web search to the OpenAlex provider registered by the research-tools
-# bundle, so a search never depends on the DeepSeek credential this profile has
-# not stored. `fetchProvider` is left unset: research-tools registers no fetch
-# provider, so the shipped HTTP fetcher keeps auto-selecting.
-- id: web
-  name: "@deepseek-ai/dsh-web"
+          - id: mistralai/mistral-saba
+            name: "Mistral: Saba"
+            contextWindow: 32768
+            maxTokens: 26214
+            input:
+              - text
+- id: experimental-inspector
+  disabled: true
+- id: ui-theme
+  name: "@deepseek-ai/dsh-client-ui-theme"
   config:
-    searchProvider: scholar
-    fetchProvider: http
-- id: agent-preset-registry
-  name: "@deepseek-ai/dsh-agent-preset-registry"
-  config:
-    default: standard
-    selectedDefault: cordis
-
-# The sidebar fork in @aman/dsh-chat is shelved: it is off unless a profile sets
-# sidebarFork: true, so the shipped workspace browser owns the sidebar. The chat
-# panel, the /chat tool and the command are unaffected.
-# Bundles installed from ~/dotfiles/dsh/plugins (see ../README.md). Editing a
-# bundle's JavaScript needs a composition reload to re-import it, and an edit to
-# this file is the only reliable way to get one: a bare write to the plugin file
-# is not, and neither is reinstalling the bundle. Exact Fetch routes a bundle
-# registers must live under /api and match the endpoint segment pattern.
-#   @aman/dsh-personal-presets  the `paper` and `general-assistant` presets
-#   @aman/dsh-research-tools    Zotero, a Neovim bridge, scholarly search, research context
-#   @aman/dsh-chat              one plain model call: the `chat` tool (with a
-#                               Tavily-grounded web option and file attachments),
-#                               the /chat command, and the Chat sidebar panel.
-#                               The panel's browser half posts to the exact Fetch
-#                               routes under /api/aman-chat: status, list, get,
-#                               new, rename, delete, upload, file and ask.
+    fontSize: 16

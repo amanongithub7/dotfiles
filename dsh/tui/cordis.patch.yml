@@ -1,0 +1,129 @@
+# User patch layer for the `dsh-tui` profile — the profile the dsh-tui / dst
+# terminal UI boots (its profile name is hardcoded to `dsh-tui`). Versioned
+# here and symlinked into the profile by ../relink.sh.
+#
+# The TUI reads its model routes from `llm-pi-ai.providers.<route>` in this
+# layer, and its `/provider` wizard writes back into this same layer; API keys
+# are referenced by environment-variable name and resolve from
+# ~/.dsh/.credentials.yaml (.credentials.yaml refs: PARATERA_API_KEY,
+# OPENROUTER_API_KEY). The routes below mirror the desktop profile's set
+# (../desktop/cordis.patch.yml) so both front ends reach the same providers.
+#
+# Overriding a row replaces its whole `config` block rather than merging field
+# by field, so every field that must keep working is written out in full.
+
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      paratera:
+        apiKeyEnv: PARATERA_API_KEY
+        api: openai-completions
+        baseURL: https://llmapi.paratera.com/v1
+        models:
+          - id: DeepSeek-V4.1-Flash
+            name: DeepSeek-V4.1-Flash
+          - id: GLM-5.3-Flash
+            name: GLM-5.3-Flash
+          - id: Kimi-K3
+            name: Kimi-K3
+          - id: Qwen3.8-Flash
+            name: Qwen3.8-Flash
+          - id: Qwen3.8-Max
+            name: Qwen3.8-Max
+          - id: DeepSeek-V4-Flash-Vision-Exp
+            name: DeepSeek-V4-Flash-Vision-Exp
+          - id: DeepSeek-V4-Pro-0813
+            name: DeepSeek-V4-Pro-0813
+        retryPolicy:
+          mode: normal
+          maxRetries: 5
+          retryableCodes:
+            - EMPTY_RESPONSE
+            - INVALID_TOOL_ARGUMENTS
+            - RATE_LIMIT
+            - SERVER
+            - TIMEOUT
+            - TRANSPORT
+            - STREAM_CLOSED
+      openrouter:
+        apiKeyEnv: OPENROUTER_API_KEY
+        models:
+          - id: ~deepseek/deepseek-flash-latest
+            name: "DeepSeek: DeepSeek Flash Latest"
+            contextWindow: 1048576
+            maxTokens: 943718
+            input:
+              - text
+              - image
+          - id: ~deepseek/deepseek-pro-latest
+            name: "DeepSeek: DeepSeek Pro Latest"
+            contextWindow: 1048576
+            maxTokens: 393216
+            input:
+              - text
+          - id: ~moonshotai/kimi-latest
+            name: "MoonshotAI: Kimi Latest"
+            contextWindow: 1048576
+            maxTokens: 131072
+            input:
+              - text
+              - image
+          - id: ~z-ai/glm-flash-latest
+            name: "Z.ai: GLM Flash Latest"
+            contextWindow: 1048576
+            maxTokens: 943718
+            input:
+              - text
+              - image
+          - id: ~z-ai/glm-latest
+            name: "Z.ai: GLM Latest"
+            contextWindow: 1048576
+            maxTokens: 131072
+            input:
+              - text
+          - id: deepseek/deepseek-chat
+            name: "DeepSeek: DeepSeek V3"
+            contextWindow: 163840
+            maxTokens: 16384
+            input:
+              - text
+          - id: mistralai/mistral-large
+            name: Mistral Large
+            contextWindow: 128000
+            maxTokens: 102400
+            input:
+              - text
+          - id: mistralai/mistral-nemo
+            name: "Mistral: Mistral Nemo"
+            contextWindow: 131072
+            maxTokens: 16384
+            input:
+              - text
+          - id: mistralai/mistral-saba
+            name: "Mistral: Saba"
+            contextWindow: 32768
+            maxTokens: 26214
+            input:
+              - text
+        retryPolicy:
+          mode: normal
+          maxRetries: 5
+          retryableCodes:
+            - EMPTY_RESPONSE
+            - INVALID_TOOL_ARGUMENTS
+            - RATE_LIMIT
+            - SERVER
+            - TIMEOUT
+            - TRANSPORT
+            - STREAM_CLOSED
+
+# Startup model for the TUI, matching the provider the desktop profile uses.
+# `/model` inside the TUI persists a per-session choice to ~/.dsh-tui/model.json
+# and outranks this pair; a half pair (provider without model, or the reverse)
+# counts as unset.
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: paratera
+    model: DeepSeek-V4.1-Flash

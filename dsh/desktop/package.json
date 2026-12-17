@@ -2,19 +2,50 @@
   "name": "dsh-profile-desktop",
   "private": true,
   "dependencies": {
-    "@aman/dsh-chat": "link:/Users/aman/dotfiles/dsh/plugins/chat",
     "@aman/dsh-personal-presets": "link:/Users/aman/dotfiles/agent-config/dsh/bundle",
     "@aman/dsh-research-tools": "link:/Users/aman/dotfiles/dsh/plugins/research-tools",
-    "deepseek-harness-pets": "0.2.3"
+    "@aman/dsh-vim-nav": "link:/Users/aman/dotfiles/dsh/plugins/vim-nav",
+    "@jaychang1989/dsh-webchat": "0.7.8",
+    "@liustack/modlens": "3.27.2",
+    "@michengai/dsh-skills-manager": "1.2.30",
+    "@nagi-ovo/dsh-visualize": "0.1.7",
+    "@poco-ai/agentero-dsh": "^0.1.5",
+    "billion-context": "^0.1.219",
+    "dsh-better-sidebar": "0.32.1",
+    "dsh-claude-style": "0.22.4",
+    "dsh-context": "0.81.2",
+    "dsh-cost-meter": "1.9.58",
+    "dsh-deja": "0.23.5",
+    "dsh-free-search": "0.9.31",
+    "dsh-plugin": "2.4.4"
   },
   "dsh": {
     "profile": {
       "bundles": [
         "@deepseek-ai/dsh-base",
         "@deepseek-ai/dsh-web-app",
+        "dsh-plugin",
+        "@deepseek-ai/dsh-experimental-plugin-market-bundle",
+        "@deepseek-ai/dsh-experimental-auto-review",
+        "@deepseek-ai/dsh-experimental-forge-bundle",
+        "@deepseek-ai/dsh-personalized-recommendations",
+        "@deepseek-ai/dsh-experimental-inspector-profile",
+        "@deepseek-ai/dsh-experimental-cot-translation-bundle",
+        "@deepseek-ai/dsh-experimental-session-titles-bundle",
+        "dsh-claude-style",
+        "dsh-cost-meter",
+        "dsh-deja",
+        "dsh-free-search",
+        "@liustack/modlens",
         "@aman/dsh-personal-presets",
         "@aman/dsh-research-tools",
-        "@aman/dsh-chat"
+        "@michengai/dsh-skills-manager",
+        "@nagi-ovo/dsh-visualize",
+        "@jaychang1989/dsh-webchat",
+        "dsh-context",
+        "dsh-better-sidebar",
+        "billion-context",
+        "@aman/dsh-vim-nav"
       ]
     }
   }

@@ -1,0 +1,9 @@
+packages:
+  - .
+
+nodeLinker: hoisted
+autoInstallPeers: false
+permissions:
+  '@liustack/modlens':
+    build: false
+    skills: false
