@@ -152,13 +152,29 @@ cordis_inspect_query {
 After the restart on 2026-12-17 it returned `shell.overlay` with `vim-nav.hints`
 at `order: 900` and `vim-nav.help` at `order: 901`, and
 `conversation.composer.dock` with `vim-nav.hud` at `order: 40` — the arrangement
-from before the pill moved. `conversation.composer.dock` is a `session`-scoped
-list slot declared by `conversation.composer.bar`, and in the running window the
-legend wrapped to a second line inside it; `shell.overlay` is the frame-wide
-floating layer. The catalog for both accepts `id`, `order` and `label`, so the
-`name` field in the registrations only mirrors the shipped call sites.
-`vim-nav.hud` now registers in `shell.overlay` at `order: 899`, which is newer
-than the last restart and therefore not yet in that answer.
+from before the pill moved. `vim-nav.hud` registers in `shell.overlay` at
+`order: 899` now, and two minutes after that edit the same query against the
+window that was already open returned it there — beside `vim-nav.hints`, with
+the composer dock no longer listing it, and with no Host restart in between. So a
+local-path client bundle does not always need a restart to become live, which is
+weaker than the rule stated under "Layout" below.
+
+The two slot catalogs explain the move in the host's own words, and both
+quotations are from the running window:
+
+- `conversation.composer.dock` — "Ambient entries below the composer card; fixed
+  overlays must portal to the document body because the docked composer contains
+  them." A pill registered there is a dock row inside the composer, which is why
+  the legend wrapped instead of floating.
+- `shell.overlay` — "Frame-wide floating layer, above every column and outside
+  their scroll containers. Deliberately generic and unowned by any feature: a
+  badge, a toast stack or a status pill all belong here... The layer itself is
+  click-through — entries opt back into pointer events — so an occupant never
+  blocks the app underneath." That is the seat the pill wants, and it is why the
+  pill needs no pointer handling of its own.
+
+The catalog for both slots accepts `id`, `order` and `label`, so the `name` field
+in the registrations only mirrors the shipped call sites.
 
 Three rules come from the same source, and they are why `client.js` reads no
 other service:
@@ -179,8 +195,11 @@ other service:
 
 One delivery detail is worth keeping: the served artifact always follows the
 file on disk, but the boot graph's `rev` for that row only changes when the
-Host restarts, so a window reload can keep serving a cached bundle and a
-restart is what makes an edit visible.
+Host restarts, so a window reload can keep serving a cached bundle. Measured
+against that, the pill's move to `shell.overlay` was reported by the Slots
+provider in the already-open window two minutes after the edit and with no
+restart, so treat "a restart is what makes an edit visible" as the safe default
+rather than as a rule.
 
 ## Layout
 
