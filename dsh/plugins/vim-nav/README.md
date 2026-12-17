@@ -5,9 +5,11 @@ over the UI, so the sidebar, the tabs, the message list and the transcript can
 be driven from the home row instead of the trackpad. Vimium is the inspiration
 for the hint mode; the row cursor and the explicit normal mode come from Vim.
 
-Press `Ctrl+Space` to arm the layer. The HUD under the composer turns blue and
-starts reporting what it is doing, and every key in the table below becomes live
-until `Esc` disarms it. While the layer is off it touches nothing at all.
+Press `Ctrl+Space` to arm the layer. A translucent pill appears at the top centre
+of the window, on the same line the leap uses, and starts reporting what it is
+doing; every key in the table below becomes live until `Esc` disarms it. While
+the layer is off it touches nothing at all and draws nothing, so the pill is the
+only passive indicator and it is absent until the chord arrives.
 
 ## Keys
 
@@ -42,9 +44,9 @@ While the layer is armed its mapped keys stay its own even with focus inside a
 text field or a contenteditable region, so `j`/`k` move the cursor rather than
 typing those letters into the field. Every unmapped key still reaches the field,
 and `Esc` leaves the layer so ordinary typing comes back in one keystroke. The
-HUD says `text field has focus, Esc to type` in that state, and `f` still refuses
-to open hint mode there, so the label letters can never be typed into the field
-by accident.
+pill says `text field has focus · Esc to type` in that state, and `f` still
+refuses to open hint mode there, so the label letters can never be typed into the
+field by accident.
 
 ## When Enter folds instead of opening
 
@@ -143,17 +145,20 @@ screenshot or a restart.
 ```
 cordis_inspect_query {
   platform: "client", provider: "Slots", method: "listSubTree",
-  input: { root: "conversation.composer.dock" }
+  input: { root: "shell.overlay" }
 }
 ```
 
-After the restart on 2026-12-17 it returned `conversation.composer.dock` with
-`vim-nav.hud` at `order: 40` and `active: true`, and `shell.overlay` with
-`vim-nav.hints` at `order: 900` and `vim-nav.help` at `order: 901`, both
-`active: true`. `conversation.composer.dock` is a `session`-scoped list slot
-declared by `conversation.composer.bar`, and `shell.overlay` is the frame-wide
-floating layer; the catalog for both accepts `id`, `order` and `label`, so the
+After the restart on 2026-12-17 it returned `shell.overlay` with `vim-nav.hints`
+at `order: 900` and `vim-nav.help` at `order: 901`, and
+`conversation.composer.dock` with `vim-nav.hud` at `order: 40` — the arrangement
+from before the pill moved. `conversation.composer.dock` is a `session`-scoped
+list slot declared by `conversation.composer.bar`, and in the running window the
+legend wrapped to a second line inside it; `shell.overlay` is the frame-wide
+floating layer. The catalog for both accepts `id`, `order` and `label`, so the
 `name` field in the registrations only mirrors the shipped call sites.
+`vim-nav.hud` now registers in `shell.overlay` at `order: 899`, which is newer
+than the last restart and therefore not yet in that answer.
 
 Three rules come from the same source, and they are why `client.js` reads no
 other service:
@@ -181,14 +186,16 @@ restart is what makes an edit visible.
 
 - `index.js` — host half. Imports nothing and registers no service; it only logs
   that it loaded, because the browser half owns the keyboard.
-- `client.js` — the layer: key handling, row cursor, hint labels, leap, HUD,
-  help panel.
+- `client.js` — the layer: key handling, row cursor, hint labels, leap, the
+  armed pill, help panel.
 - `client-smoke.mjs` — headless test of the browser half: a minimal DOM, window
   and React, then the key handler driven directly. `node client-smoke.mjs` in
   this directory checks the module id, the injection list, the four slot
   registrations, the entry chord, the row cursor, workspace folding in place,
   hint labels, the leap with its filter, marks and history, the text-field
-  pass-through, `Esc` and the transcript scroll, and renders each component once.
+  pass-through, `Esc` and the transcript scroll, and renders each component once,
+  including the pill's one-line translucent geometry and its absence while
+  disarmed.
 - `cordis.patch.yml` — the loader row. The row id is the loader key, so it must
   not change between installs.
 - `README.md` — this file, including the measurements above.
@@ -226,6 +233,6 @@ rows without one of those roles is invisible to `j` and `k` and absent from the
 leap until it is added to the selector list.
 
 Folding a workspace in place was confirmed in the running window on
-2026-12-17; the leap and the menu-button fix are newer than the last restart
-and have not been used there yet, because the smoke test exercises the key
-handler and not the application.
+2026-12-17; the leap, the menu-button fix and the pill's move out of the composer
+dock are newer than the last restart and have not been used there yet, because
+the smoke test exercises the key handler and not the application.

@@ -391,7 +391,9 @@ assert.ok(hud, 'the HUD registers')
 assert.ok(hints, 'the hint layer registers')
 assert.ok(help, 'the help panel registers')
 assert.ok(leap, 'the leap registers')
-assert.equal(hud.slot, 'conversation.composer.dock')
+// The armed pill sits in the window overlay, not in the composer dock: the dock
+// is a one-row strip, and a wrapped legend there pushed the composer around.
+assert.equal(hud.slot, 'shell.overlay')
 assert.equal(hints.slot, 'shell.overlay')
 assert.equal(leap.slot, 'shell.overlay')
 assert.ok(registered.some((entry) => entry.command), 'the optional toggle command is attempted')
@@ -408,6 +410,11 @@ const { state, arm, collectRows, collectHints, leapMatches, leapSelected } = plu
 let result = fireKey({ key: 'j', code: 'KeyJ' })
 assert.equal(result.prevented, false, 'a bare j is not stolen while the layer is off')
 assert.equal(state.armed, false)
+assert.equal(
+  hud.component({ useVimNavState: () => state }),
+  null,
+  'and no overlay is drawn until the entry chord',
+)
 
 // Ctrl+Space arms it.
 result = fireKey({ key: ' ', code: 'Space', ctrlKey: true })
@@ -569,6 +576,30 @@ assert.equal(state.armed, true, 'leaving the layer armed, as Escape does')
 // label layer actually draws instead of returning null.
 arm()
 fireKey({ key: 'f', code: 'KeyF' })
+// The pill is the only passive indicator while armed, and it must stay on one
+// translucent line instead of wrapping under the composer.
+const pill = hud.component({ useVimNavState: () => state })
+assert.equal(pill.props['data-vimnav-ui'], 'hud', 'the armed pill draws itself')
+assert.equal(pill.props.style.position, 'fixed', 'inside a fixed full-window wrapper')
+assert.equal(pill.props.style.inset, 0, 'that covers the window')
+// The wrapper is a plain div, so walk the tree rather than collecting only the
+// function components the render pass below needs.
+const pillNodes = []
+const walkPill = (node) => {
+  if (node === null || node === undefined || typeof node !== 'object') return
+  if (Array.isArray(node)) {
+    for (const child of node) walkPill(child)
+    return
+  }
+  pillNodes.push(node)
+  if (Array.isArray(node.children)) for (const child of node.children) walkPill(child)
+}
+walkPill(pill)
+const pillRow = pillNodes.find((node) => node.props && node.props.style && node.props.style.whiteSpace === 'nowrap')
+assert.ok(pillRow, 'holding one row')
+assert.match(pillRow.props.style.background, /transparent/, 'over a translucent ground')
+assert.equal(leap.component({ useVimNavState: () => state }), null, 'and the leap card is closed here')
+
 for (const entry of [hud, hints, help]) {
   const tree = entry.component({ useVimNavState: () => state })
   const nodes = []
@@ -582,7 +613,8 @@ assert.equal(state.armed, false, 'the layer ends the test disarmed')
 
 assert.equal(state.ready, true, 'the layer reports itself ready')
 
-console.log('client.js smoke test passed: module id, injection, HUD/hint/help/leap registration,')
+console.log('client.js smoke test passed: module id, injection, hud/hint/help/leap overlay registration,')
+console.log('the one-line translucent armed pill and its absence while disarmed,')
 console.log('cursor rule in the document, entry chord, row cursor, workspace folding in place,')
 console.log('Enter and label leaving the layer, the leap with filter, marks and history,')
 console.log('mapped keys winning over a focused text field, Esc, transcript scroll,')

@@ -165,25 +165,6 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** What to print in the HUD, so the armed key is never a mystery. */
-    function describeSpec(spec) {
-      if (spec === null) return OPTIONS.keys
-      const parts = []
-      if (spec.ctrl) parts.push('Ctrl')
-      if (spec.alt) parts.push('Alt')
-      if (spec.shift) parts.push('Shift')
-      if (spec.meta) parts.push('Cmd')
-      const name = spec.code.startsWith('Key')
-        ? spec.code.slice(3)
-        : spec.code.startsWith('Digit')
-          ? spec.code.slice(5)
-          : spec.code === 'Space'
-            ? 'Space'
-            : spec.code
-      parts.push(name)
-      return parts.join('+')
-    }
-
     /* ------------------------------------------------------------------ *
      * DOM helpers.
      * ------------------------------------------------------------------ */
@@ -1582,53 +1563,96 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function Hud() {
+    /**
+     * The armed indicator: one translucent line at the top centre of the
+     * window. It used to live in the composer dock, which is a narrow strip, so
+     * the legend wrapped there and pushed the composer's own row around.
+     */
+    function HudLayer() {
       const view = useVimNavState()
-      if (!OPTIONS.hud) return null
+      if (!OPTIONS.hud || !view.armed) return null
+      // The leap draws its own card above this spot and carries its own legend.
+      if (view.mode === 'leap') return null
 
-      const armed = view.armed
-      const dot = armed ? '●' : '○'
-      // The mapped keys win over the field while armed, which is surprising if
-      // you are mid-sentence, so the line says how to get the keyboard back.
-      const focusNote =
-        armed && isTextTarget(document.activeElement) ? ' · text field has focus, Esc to type' : ''
-      const label = armed
-        ? view.mode === 'hint'
-          ? `hint · type ${view.hintTyped || 'a label'}`
-          : view.mode === 'help'
-            ? 'keys'
-            : view.mode === 'leap'
-              ? `leap · ${view.leapMode}`
-              : 'ON'
-        : 'off'
+      const state =
+        view.mode === 'hint' ? `hint · ${view.hintTyped || 'type a label'}` : view.mode === 'help' ? 'help' : 'on'
+      // The mapped keys win over a text field while armed, which is surprising
+      // if you are mid-sentence, so the line says how to get the keyboard back.
+      const focusNote = isTextTarget(document.activeElement) ? 'text field has focus · Esc to type' : ''
+      const keys = `${view.rowsLabel} · j/k · Space leap · f hints · ? keys · Esc off`
 
+      // Two levels, like the hint labels and the leap: a fixed full-window
+      // wrapper carries the z-index that keeps the overlay above the
+      // application's own content.
+      //
+      // It shares the leap's top offset because the leap is the layer that was
+      // measured in a running window, and the two never draw at once.
       return h(
         'div',
         {
           'data-vimnav-ui': 'hud',
-          style: {
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '1px 2px',
-            fontSize: '11px',
-            lineHeight: '16px',
-            color: 'var(--dsw-alias-label-secondary, rgba(127,127,127,0.9))',
-            userSelect: 'none',
-          },
+          style: { position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 2147483002 },
         },
-        h('span', { style: { color: armed ? 'var(--dsw-alias-brand-primary, #4c8dff)' : 'inherit' } }, dot),
-        h('span', { style: { fontWeight: 600 } }, 'vim-nav'),
         h(
-          'span',
-          { style: { opacity: 0.7 } },
-          armed
-            ? `${label}${focusNote} · ${view.rowsLabel} · ${describeSpec(parseKeySpec(OPTIONS.keys))} · Esc`
-            : `off · ${describeSpec(parseKeySpec(OPTIONS.keys))}`,
+          'div',
+          {
+            style: {
+              position: 'fixed',
+              left: '50%',
+              top: '52px',
+              transform: 'translateX(-50%)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '9px',
+              maxWidth: 'calc(100vw - 32px)',
+              padding: '5px 12px',
+              borderRadius: '999px',
+              border: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,0.25))',
+              background: 'color-mix(in oklab, var(--dsw-alias-bg-overlay, #1f1f24) 74%, transparent)',
+              backdropFilter: 'blur(18px) saturate(160%)',
+              WebkitBackdropFilter: 'blur(18px) saturate(160%)',
+              boxShadow: '0 8px 24px rgba(0,0,0,0.28)',
+              color: 'var(--dsw-alias-label-primary, #e8e8ea)',
+              fontSize: '11px',
+              lineHeight: '16px',
+              // One line, always: this is a status strip, not a paragraph.
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              userSelect: 'none',
+              pointerEvents: 'none',
+            },
+          },
+          h('span', {
+            style: {
+              width: '7px',
+              height: '7px',
+              flexShrink: 0,
+              borderRadius: '50%',
+              background: 'var(--dsw-alias-brand-primary, #4c8dff)',
+            },
+          }),
+          h('span', { style: { fontWeight: 600 } }, 'vim-nav'),
+          h('span', { style: { opacity: 0.85 } }, state),
+          view.lastAction
+            ? h(
+                'span',
+                {
+                  style: {
+                    opacity: 0.7,
+                    minWidth: 0,
+                    maxWidth: '36ch',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  },
+                },
+                view.lastAction,
+              )
+            : null,
+          focusNote
+            ? h('span', { style: { color: 'var(--dsw-alias-brand-primary, #4c8dff)' } }, focusNote)
+            : null,
+          h('span', { style: { opacity: 0.45, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } }, keys),
         ),
-        view.lastAction
-          ? h('span', { style: { opacity: 0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, view.lastAction)
-          : null,
       )
     }
 
@@ -1639,8 +1663,10 @@ window.__ModuleLoader__.load({
     function apply(ctx) {
       const disposers = []
 
-      // The HUD lives under the composer: a slot that already allocates space,
-      // rather than a second application appended to the body.
+      // Every layer is an overlay fixed to the window. The armed pill used to
+      // live in `conversation.composer.dock`, which allocates space under the
+      // composer but is a narrow strip: the one-line legend wrapped there and
+      // pushed the composer's own row around.
       //
       // The list-slot catalog accepts `id`, `order` and `label`; `name` repeats
       // the slot key exactly as the shipped plugins and the decoration template
@@ -1653,12 +1679,12 @@ window.__ModuleLoader__.load({
       // touches no service either.
       if (ctx.slots?.inject !== undefined && ctx.slots?.register !== undefined) {
         disposers.push(
-          ctx.slots.inject('conversation.composer.dock', () =>
-            ctx.slots.register({ name: 'conversation.composer.dock', id: 'vim-nav.hud', order: 40 }, Hud),
+          ctx.slots.inject('shell.overlay', () =>
+            ctx.slots.register({ name: 'shell.overlay', id: 'vim-nav.hud', order: 899 }, HudLayer),
           ),
         )
       } else {
-        console.warn('vim-nav: the slots service is missing, so the HUD is not registered')
+        console.warn('vim-nav: the slots service is missing, so no overlay is registered')
       }
 
       // The hint labels and the key list are fixed overlays, which the dock
