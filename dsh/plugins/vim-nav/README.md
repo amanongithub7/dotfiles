@@ -15,14 +15,15 @@ until `Esc` disarms it. While the layer is off it touches nothing at all.
 | --- | --- |
 | `Ctrl+Space` | arm or disarm the layer |
 | `j` / `k` | move the row cursor down / up |
-| `Enter`, `o` | activate the row under the cursor, then leave the layer |
+| `Enter`, `o` | open the row under the cursor: a workspace or sub-workspace folds in place and the layer stays armed on it, anything else opens and the layer leaves |
+| `Space` | open the leap, the translucent index of every row |
 | `g g` | scroll the transcript to the newest turn |
 | `G` | jump to the oldest turn |
 | `d` / `u` | half-page down / up in the transcript |
 | `h` / `H`, `l` / `L` | move focus to the left or right column |
 | `f` | open hint mode: every visible target gets a label, type its label to go there and leave the layer |
 | `?` | show the key list |
-| `Esc` | leave hint or help mode; from normal mode, disarm the layer |
+| `Esc` | leave hint, help or leap mode; from normal mode, disarm the layer |
 
 Hint labels are assigned in home-row order — `s`, `d`, `f`, `g`, `h`, `j`,
 `k`, `l`, `a`, … — and the alphabet continues with two-letter labels once the
@@ -44,6 +45,40 @@ and `Esc` leaves the layer so ordinary typing comes back in one keystroke. The
 HUD says `text field has focus, Esc to type` in that state, and `f` still refuses
 to open hint mode there, so the label letters can never be typed into the field
 by accident.
+
+## The leap
+
+`Space` opens a translucent card at the top centre of the window: every
+workspace, sub-workspace and session in the sidebar, flat, in reading order.
+The card takes the pointer while the layer behind it does not, so clicking a row
+travels there as well and the rest of the window stays clickable.
+
+| Key | Action |
+| --- | --- |
+| `j` / `k` | move the selection; the row cursor follows it, so the tree scrolls to the same row |
+| `g` | start filtering: type part of a name, `Backspace` to erase, `Enter` to open |
+| `Enter` | open the selection, honouring the fold rule above |
+| `Space` | open and leave in one key, whatever the row is |
+| `m` | wait for a letter, then store the selected row under it |
+| `'` | wait for a letter, then select the marked row |
+| `M` | clear every mark |
+| `i` / `o` | walk back / forward through the rows you opened, selecting each |
+| `x` | close the leap, staying armed |
+| `Esc` | the filter first, then a pending mark or jump, then the card itself |
+
+Two things are worth knowing about how it finds rows. The header shows
+`matches/total`, and the footer legend changes with the mode, so the card says
+what the next key will do rather than expecting you to remember.
+
+Marks and the visit history survive a reload, because a mark you have to set
+again after every restart is not a mark. They are keyed by the app's own
+`data-row-key` value and stored in `localStorage` under `vim-nav.leap`, so a mark
+follows the session rather than the DOM node it was set on. A mark whose row has
+folded away says so instead of jumping somewhere wrong.
+
+Filtering is a subsequence match with a nudge towards word starts and adjacent
+letters, so `alp` ranks `session alpha` above a row that merely contains those
+three letters far apart.
 
 ## Why it does not use `ctx.shortcuts`
 
@@ -129,12 +164,13 @@ restart is what makes an edit visible.
 
 - `index.js` — host half. Imports nothing and registers no service; it only logs
   that it loaded, because the browser half owns the keyboard.
-- `client.js` — the layer: key handling, row cursor, hint labels, HUD, help
-  panel.
+- `client.js` — the layer: key handling, row cursor, hint labels, leap, HUD,
+  help panel.
 - `client-smoke.mjs` — headless test of the browser half: a minimal DOM, window
   and React, then the key handler driven directly. `node client-smoke.mjs` in
-  this directory checks the module id, the injection list, the three slot
-  registrations, the entry chord, the row cursor, hint labels, the text-field
+  this directory checks the module id, the injection list, the four slot
+  registrations, the entry chord, the row cursor, workspace folding in place,
+  hint labels, the leap with its filter, marks and history, the text-field
   pass-through, `Esc` and the transcript scroll, and renders each component once.
 - `cordis.patch.yml` — the loader row. The row id is the loader key, so it must
   not change between installs.
@@ -150,17 +186,28 @@ Remove with `plugin_manager { action: remove_bundle, target: "@aman/dsh-vim-nav"
 
 ## Where the design still holds together loosely
 
-Two things are deliberate choices rather than measurements, and both are the
-kind of thing that needs a session of real use before they are settled.
+Three things are deliberate choices rather than measurements, and the second
+depends on markup this plugin does not own.
 
-Activating a row dispatches synthetic `mousedown`, `mouseup` and `click` events
-and then calls `focus()` on the element. A synthetic click does not always
-grant focus the way a real one does, so a target that expects focus before it
-reacts may need a second press; typing into a field still requires a real
-click or a tab.
+Activating a row dispatches synthetic `pointerdown`, `mousedown`,
+`pointerup`, `mouseup` and `click` events and then calls `focus()` on the
+element. A synthetic click still does not always grant focus the way a real
+one does, so a target that expects focus before it reacts may need a second
+press; typing into a field still requires a real click or a tab.
+
+The fold rule and the leap both read `aria-expanded` and `data-row-key` off the
+rows the app renders. Those attributes were confirmed in the shipped
+`@deepseek-ai/dsh-client-ui-workspace` bundle rather than in a running window,
+so the workspace half of `Enter` is the least verified part of this plugin: it
+is correct if that bundle is, and it degrades safely if it is not, because a
+row without `aria-expanded` is simply treated as a destination.
 
 The row cursor looks for `role="treeitem"`, `role="tab"`, `role="option"`,
 `role="listitem"` and `data-vimnav-row`. Session rows in the sidebar carry
 `role="treeitem"` today, so they are picked up, but any surface that renders
-rows without one of those roles is invisible to `j` and `k` until it is added
-to the selector list.
+rows without one of those roles is invisible to `j` and `k` and absent from the
+leap until it is added to the selector list.
+
+The fold behaviour and the leap are newer than the last restart, so they have
+not yet been used in the running window; the smoke test exercises the key
+handler, not the app.

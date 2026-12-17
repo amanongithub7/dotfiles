@@ -38,6 +38,7 @@ window.__ModuleLoader__.load({
       rows: true,
       scroll: true,
       hud: true,
+      leap: true,
       hintScope: 'root',
     }
 
@@ -52,7 +53,7 @@ window.__ModuleLoader__.load({
 
     const state = {
       armed: false,
-      mode: 'normal', // 'normal' | 'hint' | 'help'
+      mode: 'normal', // 'normal' | 'hint' | 'help' | 'leap'
       ready: false,
       sequence: '',
       rows: [],
@@ -61,6 +62,20 @@ window.__ModuleLoader__.load({
       hints: [],
       hintTyped: '',
       hintTotal: 0,
+      // Leap: the translucent index of every row, over the top of the window.
+      leapMode: 'browse', // 'browse' | 'goto' | 'mark' | 'jump'
+      leapItems: [],
+      leapIndex: 0,
+      leapTotal: 0,
+      leapQuery: '',
+      leapMarks: [],
+      leapHistory: [],
+      leapHistoryIndex: -1,
+      // The row the cursor owes its position to once the app has re-rendered.
+      // Folding a workspace replaces the row under the cursor, and without this
+      // the cursor drops to the top of the list instead of staying where the
+      // user put it.
+      followKey: '',
     }
 
     function subscribe(listener) {
@@ -325,6 +340,65 @@ window.__ModuleLoader__.load({
 
     let cursorElement = null
 
+    const ROW_KEY_ATTRIBUTE = 'data-row-key'
+    const EXPANDED_ATTRIBUTE = 'aria-expanded'
+
+    /**
+     * The name of a row as a person reads it, with the whitespace flattened so
+     * the leap list does not draw a two-line entry for a three-word title.
+     */
+    function labelOf(element) {
+      const label =
+        element.getAttribute?.('aria-label') ||
+        element.getAttribute?.('title') ||
+        element.textContent ||
+        ''
+      return String(label).replace(/\s+/g, ' ').trim().slice(0, 90)
+    }
+
+    /**
+     * What kind of row this is. The app labels its own rows with
+     * `data-row-key="workspace:…"` and `data-row-key="session:…"`, which is
+     * both the nearest thing to a stable identity the DOM offers and a better
+     * answer than the ARIA role, because every row in this tree is a `treeitem`.
+     */
+    function rowKindOf(element) {
+      const key = element.getAttribute?.(ROW_KEY_ATTRIBUTE)
+      if (typeof key === 'string' && key.includes(':')) return key.slice(0, key.indexOf(':'))
+      const role = element.getAttribute?.('role')
+      if (typeof role === 'string' && role !== '') return role
+      return String(element.tagName || 'row').toLowerCase()
+    }
+
+    /**
+     * A row's identity that survives a re-render. `data-row-key` is written by
+     * the app; the fallback is the kind plus the label, which is stable while
+     * the list order is.
+     */
+    function rowKeyOf(element) {
+      const key = element.getAttribute?.(ROW_KEY_ATTRIBUTE)
+      if (typeof key === 'string' && key !== '') return key
+      return `${rowKindOf(element)}:${labelOf(element)}`
+    }
+
+    /**
+     * The twisty of an expandable row, or null when the row does not fold. A
+     * workspace and a sub-workspace are `div[role="treeitem"][aria-expanded]`
+     * whose own click handler toggles them, so the row is its own toggle.
+     */
+    function toggleOf(element) {
+      if (element.hasAttribute?.(EXPANDED_ATTRIBUTE) === true) return element
+      const inside = element.querySelector?.(`[${EXPANDED_ATTRIBUTE}]`)
+      return inside || null
+    }
+
+    /** True, false, or null when the row does not fold at all. */
+    function rowExpanded(element) {
+      const toggle = toggleOf(element)
+      if (toggle === null) return null
+      return toggle.getAttribute?.(EXPANDED_ATTRIBUTE) !== 'false'
+    }
+
     function collectRows() {
       const found = []
       const seen = new Set()
@@ -368,6 +442,17 @@ window.__ModuleLoader__.load({
       const rows = collectRows()
       state.rows = rows
       state.rowsLabel = `rows ${rows.length}`
+      // A fold re-renders the row it happened on. Following the key rather than
+      // the node keeps the cursor on the workspace the user just collapsed,
+      // which is where they asked to remain.
+      if (state.followKey !== '') {
+        const wanted = rows.find((row) => rowKeyOf(row) === state.followKey)
+        if (wanted !== undefined) {
+          state.followKey = ''
+          setCursor(wanted)
+          return rows
+        }
+      }
       if (cursorElement !== null && !rows.includes(cursorElement)) clearCursor()
       if (cursorElement === null && rows.length > 0) setCursor(rows[0])
       return rows
@@ -418,6 +503,30 @@ window.__ModuleLoader__.load({
         }
       }
       return true
+    }
+
+    /**
+     * Open one row under the cursor.
+     *
+     * A workspace or a sub-workspace folds where it stands, and the layer stays
+     * armed on that row, because collapsing one level is a step of browsing the
+     * tree rather than the end of the journey. Everything else is a
+     * destination: the click has been made, so the layer leaves and the view it
+     * opened keeps the keyboard.
+     */
+    function openRow(element) {
+      const label = labelOf(element) || describeElement(element)
+      const toggle = toggleOf(element)
+      if (toggle !== null) {
+        const wasOpen = rowExpanded(element) === true
+        state.followKey = rowKeyOf(element)
+        activate(toggle)
+        publish(`${wasOpen ? 'collapsed' : 'expanded'} ${label} — still armed`)
+        return
+      }
+      leapRemember(element, label, rowKindOf(element))
+      disarm('opened ' + label)
+      activate(element)
     }
 
     function focusRegion(where) {
@@ -488,13 +597,388 @@ window.__ModuleLoader__.load({
      * Arming, and the key handler itself.
      * ------------------------------------------------------------------ */
 
+    /* ------------------------------------------------------------------ *
+     * Leap.
+     *
+     * The sidebar is a tree, and a tree hides things: which workspaces exist,
+     * which sessions belong to them, and which one you were in ten minutes ago.
+     * The leap reads the whole tree flat and lets you travel by typing part of a
+     * name, which is the one thing the tree cannot do from the keyboard.
+     * ------------------------------------------------------------------ */
+
+    const LEAP_STORAGE_KEY = 'vim-nav.leap'
+    const LEAP_HISTORY_LIMIT = 40
+    const LEAP_VISIBLE_ROWS = 9
+
+    /** Every reachable row, carrying the identity a mark or a visit can store. */
+    function leapCollect() {
+      const items = []
+      const seen = new Map()
+      for (const element of collectRows()) {
+        let key = rowKeyOf(element)
+        const repeats = (seen.get(key) || 0) + 1
+        seen.set(key, repeats)
+        // Two rows can share a key when the fallback derived it from a label.
+        // Suffixing keeps both reachable instead of letting one win silently.
+        if (repeats > 1) key = `${key}#${repeats}`
+        items.push({
+          element,
+          key,
+          kind: rowKindOf(element),
+          label: labelOf(element) || describeElement(element),
+        })
+      }
+      return items
+    }
+
+    function leapRefresh() {
+      state.leapItems = leapCollect()
+      state.leapTotal = state.leapItems.length
+      return state.leapItems
+    }
+
+    /**
+     * Subsequence match with a nudge towards word starts and adjacency, so
+     * "alp" ranks "session alpha" above a row that merely contains those three
+     * letters far apart. Returns null when the query is not a subsequence.
+     */
+    function fuzzyScore(haystack, needle) {
+      if (needle === '') return 0
+      let at = -1
+      let score = 0
+      for (const character of needle) {
+        const next = haystack.indexOf(character, at + 1)
+        if (next < 0) return null
+        if (next === at + 1) score += 3
+        if (next === 0 || /[\s/._-]/.test(haystack[next - 1] || '')) score += 2
+        score += 1
+        at = next
+      }
+      // Between two rows that both match, the shorter one is the closer match.
+      return score - Math.min(haystack.length, 80) * 0.05
+    }
+
+    function leapMatches() {
+      const query = state.leapQuery.trim().toLowerCase()
+      if (query === '') return state.leapItems
+      const scored = []
+      for (const item of state.leapItems) {
+        const score = fuzzyScore(item.label.toLowerCase(), query)
+        if (score !== null) scored.push({ item, score })
+      }
+      scored.sort((left, right) => right.score - left.score)
+      return scored.map((entry) => entry.item)
+    }
+
+    function leapSelected() {
+      const matches = leapMatches()
+      if (matches.length === 0) return null
+      const index = Math.max(0, Math.min(matches.length - 1, state.leapIndex))
+      return matches[index]
+    }
+
+    function leapSelect(index) {
+      const matches = leapMatches()
+      if (matches.length === 0) {
+        state.leapIndex = 0
+        publish('nothing here matches')
+        return
+      }
+      state.leapIndex = Math.max(0, Math.min(matches.length - 1, index))
+      setCursor(matches[state.leapIndex].element)
+      publish()
+    }
+
+    function leapMove(delta) {
+      const matches = leapMatches()
+      if (matches.length === 0) {
+        publish('nothing to leap to')
+        return
+      }
+      // The ends wrap: a browse key that dead-ends makes the list feel shorter
+      // than it is.
+      const next = state.leapIndex + delta
+      leapSelect(next < 0 ? matches.length - 1 : next >= matches.length ? 0 : next)
+    }
+
+    function leapType(character) {
+      state.leapQuery += character
+      state.leapIndex = 0
+      const matches = leapMatches()
+      if (matches.length > 0) setCursor(matches[0].element)
+      publish(
+        matches.length === 0
+          ? `nothing matches “${state.leapQuery}”`
+          : `“${state.leapQuery}” → ${matches[0].label}`,
+      )
+    }
+
+    function leapBackspace() {
+      state.leapQuery = state.leapQuery.slice(0, -1)
+      state.leapIndex = 0
+      const matches = leapMatches()
+      if (matches.length > 0) setCursor(matches[0].element)
+      publish(state.leapQuery === '' ? 'browse' : `“${state.leapQuery}” → ${matches.length} left`)
+    }
+
+    function openLeap() {
+      if (OPTIONS.leap === false) {
+        publish('leap is off')
+        return
+      }
+      state.mode = 'leap'
+      state.leapMode = 'browse'
+      state.leapQuery = ''
+      state.leapHistoryIndex = -1
+      const items = leapRefresh()
+      const matches = leapMatches()
+      // Start on the row the cursor already occupies: the leap is a way to
+      // travel from where you are, not a way to lose your place.
+      const at = cursorElement === null ? -1 : matches.findIndex((item) => item.element === cursorElement)
+      state.leapIndex = at >= 0 ? at : 0
+      if (matches.length > 0) setCursor(matches[state.leapIndex].element)
+      publish(`${items.length} rows — j/k to move, g to filter, Enter to open`)
+    }
+
+    function closeLeap(reason) {
+      state.mode = 'normal'
+      state.leapMode = 'browse'
+      state.leapQuery = ''
+      publish(reason || 'normal')
+    }
+
+    /** Open from the leap, honouring the fold rule the normal cursor follows. */
+    function leapOpen() {
+      const item = leapSelected()
+      if (item === null) {
+        publish('nothing to open')
+        return
+      }
+      state.leapMode = 'browse'
+      state.leapQuery = ''
+      if (toggleOf(item.element) !== null) {
+        openRow(item.element)
+        leapRefresh()
+        const matches = leapMatches()
+        const at = matches.findIndex((entry) => entry.key === item.key)
+        state.leapIndex = at >= 0 ? at : 0
+        return
+      }
+      leapRemember(item.element, item.label, item.kind)
+      disarm('opened ' + item.label)
+      activate(item.element)
+    }
+
+    /**
+     * Space: open and leave in one keystroke, whatever the row is, so there is
+     * always one key that ends the journey even when the row folds.
+     */
+    function leapCommit() {
+      const item = leapSelected()
+      if (item === null) {
+        publish('nothing to open')
+        return
+      }
+      const toggle = toggleOf(item.element)
+      leapRemember(item.element, item.label, item.kind)
+      if (toggle !== null && toggle !== item.element) activate(toggle)
+      disarm('opened ' + item.label)
+      activate(item.element)
+    }
+
+    function leapMark(letter) {
+      const item = leapSelected()
+      state.leapMode = 'browse'
+      if (item === null) {
+        publish('nothing to mark')
+        return
+      }
+      const marks = state.leapMarks.filter((mark) => mark.letter !== letter)
+      marks.push({ letter, key: item.key, label: item.label, kind: item.kind })
+      marks.sort((left, right) => (left.letter < right.letter ? -1 : 1))
+      state.leapMarks = marks
+      leapPersist()
+      publish(`mark ${letter} → ${item.label}`)
+    }
+
+    function leapJump(letter) {
+      state.leapMode = 'browse'
+      const mark = state.leapMarks.find((entry) => entry.letter === letter)
+      if (mark === undefined) {
+        publish(`no mark ${letter}`)
+        return
+      }
+      state.leapQuery = ''
+      const items = leapRefresh()
+      const match = items.find((item) => item.key === mark.key)
+      if (match === undefined) {
+        publish(`mark ${letter} points at a row that is folded away`)
+        return
+      }
+      const at = leapMatches().indexOf(match)
+      leapSelect(at < 0 ? 0 : at)
+      publish(`'${letter} → ${match.label}`)
+    }
+
+    function leapClearMarks() {
+      const count = state.leapMarks.length
+      state.leapMarks = []
+      state.leapMode = 'browse'
+      leapPersist()
+      publish(count === 0 ? 'no marks to clear' : `cleared ${count} mark(s)`)
+    }
+
+    function leapRemember(element, label, kind) {
+      const key = rowKeyOf(element)
+      const entry = { key, label, kind, at: Date.now() }
+      state.leapHistory = [
+        entry,
+        ...state.leapHistory.filter((item) => item.key !== key),
+      ].slice(0, LEAP_HISTORY_LIMIT)
+      leapPersist()
+    }
+
+    /**
+     * `i` walks back through the rows you opened, `o` walks forward. The row is
+     * only selected here, never clicked: history is a place to look, and opening
+     * is still one Enter away.
+     */
+    function leapHistoryStep(step) {
+      const history = state.leapHistory
+      if (history.length === 0) {
+        publish('no history yet')
+        return
+      }
+      const base = state.leapHistoryIndex < 0 ? 0 : state.leapHistoryIndex + step
+      const index = Math.max(0, Math.min(history.length - 1, base))
+      state.leapHistoryIndex = index
+      const entry = history[index]
+      const item = state.leapItems.find((candidate) => candidate.key === entry.key)
+      if (item === undefined) {
+        publish(`history ${index + 1}/${history.length} · ${entry.label} is off screen`)
+        return
+      }
+      state.leapQuery = ''
+      const at = leapMatches().indexOf(item)
+      leapSelect(at < 0 ? 0 : at)
+      publish(`history ${index + 1}/${history.length} · ${entry.label}`)
+    }
+
+    function leapLoad() {
+      try {
+        const raw = window.localStorage?.getItem(LEAP_STORAGE_KEY)
+        if (typeof raw !== 'string' || raw === '') return
+        const saved = JSON.parse(raw)
+        if (Array.isArray(saved?.marks)) {
+          state.leapMarks = saved.marks.filter(
+            (mark) =>
+              mark &&
+              typeof mark.letter === 'string' &&
+              typeof mark.key === 'string' &&
+              typeof mark.label === 'string',
+          )
+        }
+        if (Array.isArray(saved?.history)) {
+          state.leapHistory = saved.history
+            .filter(
+              (entry) =>
+                entry &&
+                typeof entry.key === 'string' &&
+                typeof entry.label === 'string',
+            )
+            .slice(0, LEAP_HISTORY_LIMIT)
+        }
+      } catch (error) {
+        console.warn('vim-nav: the leap marks were not restored', error)
+      }
+    }
+
+    function leapPersist() {
+      try {
+        window.localStorage?.setItem(
+          LEAP_STORAGE_KEY,
+          JSON.stringify({ marks: state.leapMarks, history: state.leapHistory }),
+        )
+      } catch {
+        /* a blocked or full store is not worth failing the layer over */
+      }
+    }
+
+    function handleLeapKey(key) {
+      if (state.leapMode === 'mark') {
+        if (key.length === 1) leapMark(key.toLowerCase())
+        return
+      }
+      if (state.leapMode === 'jump') {
+        if (key.length === 1) leapJump(key.toLowerCase())
+        return
+      }
+      if (state.leapMode === 'goto') {
+        if (key === 'Backspace') {
+          leapBackspace()
+          return
+        }
+        if (key === 'Enter') {
+          leapOpen()
+          return
+        }
+        if (key.length === 1) leapType(key)
+        return
+      }
+      switch (key) {
+        case 'j':
+          leapMove(1)
+          return
+        case 'k':
+          leapMove(-1)
+          return
+        case 'g':
+          state.leapMode = 'goto'
+          state.leapQuery = ''
+          state.leapIndex = 0
+          publish('goto — type a name, Enter to open, Backspace to erase')
+          return
+        case 'm':
+          state.leapMode = 'mark'
+          publish('mark — press a letter to store this row')
+          return
+        case 'M':
+          leapClearMarks()
+          return
+        case "'":
+          state.leapMode = 'jump'
+          publish('jump — press a mark letter')
+          return
+        case 'i':
+          leapHistoryStep(1)
+          return
+        case 'o':
+          leapHistoryStep(-1)
+          return
+        case 'Enter':
+          leapOpen()
+          return
+        case ' ':
+          leapCommit()
+          return
+        case 'x':
+          closeLeap('leap closed — still armed')
+          return
+        default:
+          return
+      }
+    }
+
     function arm() {
       state.armed = true
       state.mode = 'normal'
       state.hintTyped = ''
       state.hints = []
+      state.leapQuery = ''
+      state.leapMode = 'browse'
+      state.leapHistoryIndex = -1
       ensureCursor()
-      publish('vim-nav on — Esc to leave, ? for keys')
+      publish('vim-nav on — Esc to leave, Space for the leap, ? for keys')
     }
 
     function disarm(reason) {
@@ -502,6 +986,9 @@ window.__ModuleLoader__.load({
       state.mode = 'normal'
       state.hintTyped = ''
       state.hints = []
+      state.leapMode = 'browse'
+      state.leapQuery = ''
+      state.followKey = ''
       clearCursor()
       publish(reason || 'off')
     }
@@ -556,6 +1043,24 @@ window.__ModuleLoader__.load({
         state.hints = []
         state.hintTyped = ''
         publish('normal')
+        return
+      }
+      if (state.mode === 'leap') {
+        // Esc backs out of the leap one step at a time: the filter first, then
+        // a pending mark or jump, then the list itself. Only the Esc after
+        // those leaves the layer, so a mistyped key never costs the whole mode.
+        if (state.leapQuery !== '') {
+          state.leapQuery = ''
+          state.leapIndex = 0
+          publish('browse — filter cleared')
+          return
+        }
+        if (state.leapMode !== 'browse') {
+          state.leapMode = 'browse'
+          publish('browse')
+          return
+        }
+        closeLeap('leap closed — still armed')
         return
       }
       disarm('off')
@@ -623,6 +1128,16 @@ window.__ModuleLoader__.load({
         return
       }
 
+      if (state.mode === 'leap') {
+        // The leap is modal all the way down: every key belongs to it, because
+        // a stray letter is a filter and a stray `j` is a move, and the way out
+        // is Esc or `x` rather than a key that might also be a name.
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        handleLeapKey(key)
+        return
+      }
+
       // Normal mode. Anything not in the map is swallowed: that is the point of
       // a modal layer, and Esc gets you out.
       const handled = handleNormalKey(key, code)
@@ -658,17 +1173,16 @@ window.__ModuleLoader__.load({
         case 'Enter':
         case 'o':
           if (cursorElement === null) ensureCursor()
-          if (cursorElement !== null) {
-            const target = cursorElement
-            const what = describeElement(target)
-            // The layer leaves as soon as the target is taken, because the
-            // click is done: staying armed would only swallow the keys the
-            // opened view expects next.
-            disarm('opened ' + what)
-            activate(target)
-          } else {
-            publish('no row selected')
-          }
+          if (cursorElement !== null) openRow(cursorElement)
+          else publish('no row selected')
+          return true
+        case ' ':
+          // A space typed into a focused field belongs to the field. Swallowing
+          // it to open the leap would cost more than the leap is worth, so this
+          // one key defers to the caret the way every unmapped key does.
+          if (isTextTarget(document.activeElement)) return false
+          if (OPTIONS.leap) openLeap()
+          else publish('leap is off')
           return true
         case 'h':
           focusRegion('left')
@@ -721,13 +1235,27 @@ window.__ModuleLoader__.load({
 
     const KEYMAP = [
       ['j / k', 'next / previous row'],
-      ['Enter or o', 'open the selected row, then leave the layer'],
+      ['Enter or o', 'open the row: a workspace folds and you stay, anything else opens and the layer leaves'],
+      ['Space', 'the leap: the whole tree as one translucent list'],
       ['g g / G', 'top / newest turn'],
       ['d / u', 'half page down / up'],
       ['h / l', 'jump to the left / right sidebar'],
       ['f', 'type a label to go there, then leave the layer'],
       ['?', 'this list'],
       ['Esc', 'leave the layer'],
+    ]
+
+    /** The keys the leap adds once it is open, for the help panel. */
+    const LEAP_KEYMAP = [
+      ['j / k', 'move the selection'],
+      ['g', 'type part of a name to filter'],
+      ['Enter', 'open: a workspace folds and the leap stays, anything else leaves'],
+      ['Space', 'open and leave in one key, whatever the row is'],
+      ['m', 'store the selected row under a letter'],
+      ["'", 'go to a stored mark'],
+      ['M', 'clear every mark'],
+      ['i / o', 'walk back / forward through what you opened'],
+      ['x / Esc', 'close the leap'],
     ]
 
     function HintLayer() {
@@ -787,17 +1315,230 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * The leap: every row in the tree, over the top of the window.
+     *
+     * It floats at the top centre and stays translucent, so the tree it indexes
+     * is still readable underneath it. The card takes the pointer and the
+     * wrapper does not, because a full-window layer that swallowed clicks would
+     * make the app unclickable the moment the leap opened.
+     */
+    function LeapLayer() {
+      const view = useVimNavState()
+      if (!view.armed || view.mode !== 'leap') return null
+
+      const matches = leapMatches()
+      const selected = Math.max(0, Math.min(matches.length - 1, view.leapIndex))
+      const first = Math.max(
+        0,
+        Math.min(matches.length - LEAP_VISIBLE_ROWS, selected - Math.floor(LEAP_VISIBLE_ROWS / 2)),
+      )
+      const visible = matches.slice(first, first + LEAP_VISIBLE_ROWS)
+
+      const marksByKey = new Map()
+      for (const mark of view.leapMarks) {
+        if (!marksByKey.has(mark.key)) marksByKey.set(mark.key, mark.letter)
+      }
+
+      const heading =
+        view.leapMode === 'goto'
+          ? 'GOTO'
+          : view.leapMode === 'mark'
+            ? 'MARK'
+            : view.leapMode === 'jump'
+              ? 'JUMP'
+              : 'LEAP'
+
+      const legend =
+        view.leapMode === 'goto'
+          ? 'type to filter · Enter open · Backspace erase · Esc back'
+          : view.leapMode === 'mark'
+            ? 'press a letter to store the selected row'
+            : view.leapMode === 'jump'
+              ? 'press a mark letter'
+              : "j/k move · g filter · Enter open · Space open+leave · m mark · ' jump · i/o history · x close"
+
+      const rows = visible.map((item, offset) => {
+        const index = first + offset
+        const isSelected = index === selected
+        return h(
+          'div',
+          {
+            key: item.key,
+            // Clicking a row is the mouse's way into the same door: the leap is
+            // usable without the keyboard, which is what makes it a UI rather
+            // than a key sequence that happens to draw something.
+            onMouseDown: (event) => {
+              event.preventDefault()
+              state.leapIndex = index
+              leapOpen()
+            },
+            style: {
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '5px 8px',
+              borderRadius: '7px',
+              cursor: 'pointer',
+              background: isSelected
+                ? 'color-mix(in oklab, var(--dsw-alias-brand-primary, #ffd66b) 20%, transparent)'
+                : 'transparent',
+              boxShadow: isSelected
+                ? 'inset 2px 0 0 var(--dsw-alias-brand-primary, #ffd66b)'
+                : 'none',
+            },
+          },
+          h(
+            'span',
+            {
+              style: {
+                flex: '0 0 14px',
+                fontWeight: 700,
+                color: 'var(--dsw-alias-brand-primary, #ffd66b)',
+                opacity: marksByKey.has(item.key) ? 1 : 0,
+              },
+            },
+            marksByKey.get(item.key) || '·',
+          ),
+          h(
+            'span',
+            {
+              style: {
+                flex: '0 0 76px',
+                fontSize: '10px',
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+                opacity: 0.55,
+              },
+            },
+            item.kind,
+          ),
+          h(
+            'span',
+            { style: { flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+            item.label,
+          ),
+          h(
+            'span',
+            { style: { flex: '0 0 auto', fontSize: '10px', opacity: 0.45 } },
+            toggleOf(item.element) === null ? '' : rowExpanded(item.element) ? 'open' : 'folded',
+          ),
+        )
+      })
+
+      const empty = rows.length === 0
+        ? [
+            h(
+              'div',
+              { key: 'empty', style: { padding: '8px', opacity: 0.7 } },
+              matches.length === 0 ? 'no row matches' : 'no rows are reachable right now',
+            ),
+          ]
+        : rows
+
+      return h(
+        'div',
+        {
+          'data-vimnav-ui': 'leap',
+          style: { position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 2147483002 },
+        },
+        h(
+          'div',
+          {
+            style: {
+              position: 'fixed',
+              left: '50%',
+              top: '52px',
+              transform: 'translateX(-50%)',
+              width: 'min(680px, calc(100vw - 48px))',
+              padding: '10px 12px 8px',
+              fontSize: '12px',
+              color: 'var(--dsw-alias-label-primary, #eaeaea)',
+              // Translucent on purpose: the leap is a lens over the sidebar, not
+              // a dialog that hides it, so the theme's overlay colour is mixed
+              // down rather than used at full strength.
+              background:
+                'color-mix(in oklab, var(--dsw-alias-bg-overlay, #1f1f24) 76%, transparent)',
+              backdropFilter: 'blur(18px) saturate(160%)',
+              WebkitBackdropFilter: 'blur(18px) saturate(160%)',
+              border: '1px solid var(--dsw-alias-border-l2, rgba(255,255,255,0.16))',
+              borderRadius: '14px',
+              boxShadow: '0 18px 48px rgba(0,0,0,0.5)',
+              pointerEvents: 'auto',
+              overflow: 'hidden',
+            },
+          },
+          h(
+            'div',
+            {
+              style: {
+                display: 'flex',
+                alignItems: 'baseline',
+                gap: '10px',
+                padding: '0 8px 8px',
+              },
+            },
+            h(
+              'span',
+              {
+                style: {
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  letterSpacing: '0.14em',
+                  color: 'var(--dsw-alias-brand-primary, #ffd66b)',
+                },
+              },
+              heading,
+            ),
+            h(
+              'span',
+              { style: { fontSize: '11px', opacity: 0.6 } },
+              `${matches.length}/${view.leapTotal}`,
+            ),
+            h(
+              'span',
+              {
+                style: {
+                  flex: '1 1 auto',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                },
+              },
+              view.leapMode === 'goto' ? `“${view.leapQuery}”` : view.lastAction,
+            ),
+          ),
+          empty,
+          h(
+            'div',
+            {
+              style: {
+                marginTop: '6px',
+                padding: '6px 8px 0',
+                borderTop: '1px solid var(--dsw-alias-border-l1, rgba(255,255,255,0.1))',
+                fontSize: '10px',
+                opacity: 0.6,
+              },
+            },
+            legend,
+          ),
+        ),
+      )
+    }
+
     function HelpPanel() {
       const view = useVimNavState()
       if (!view.armed || view.mode !== 'help') return null
-      const rows = KEYMAP.map(([key, meaning], index) =>
-        h(
-          'div',
-          { key, style: { display: 'flex', gap: '10px', padding: '1px 0' } },
-          h('span', { style: { flex: '0 0 84px', fontWeight: 600, opacity: 0.95 } }, key),
-          h('span', { style: { opacity: 0.8 } }, meaning),
-        ),
-      )
+      const keyRows = (list) =>
+        list.map(([key, meaning]) =>
+          h(
+            'div',
+            { key, style: { display: 'flex', gap: '10px', padding: '1px 0' } },
+            h('span', { style: { flex: '0 0 84px', fontWeight: 600, opacity: 0.95 } }, key),
+            h('span', { style: { opacity: 0.8 } }, meaning),
+          ),
+        )
+      const rows = keyRows(KEYMAP)
       return h(
         'div',
         {
@@ -808,6 +1549,8 @@ window.__ModuleLoader__.load({
             bottom: '96px',
             transform: 'translateX(-50%)',
             minWidth: '300px',
+            maxHeight: '70vh',
+            overflowY: 'auto',
             padding: '10px 14px',
             fontSize: '12px',
             color: 'var(--dsw-alias-label-primary, #eaeaea)',
@@ -820,6 +1563,12 @@ window.__ModuleLoader__.load({
         },
         h('div', { style: { marginBottom: '6px', fontWeight: 700 } }, 'vim-nav keys'),
         rows,
+        h(
+          'div',
+          { style: { marginTop: '8px', marginBottom: '4px', fontWeight: 700 } },
+          'in the leap',
+        ),
+        keyRows(LEAP_KEYMAP),
         h('div', { style: { marginTop: '6px', opacity: 0.6 } }, 'any key closes this'),
       )
     }
@@ -839,7 +1588,9 @@ window.__ModuleLoader__.load({
           ? `hint · type ${view.hintTyped || 'a label'}`
           : view.mode === 'help'
             ? 'keys'
-            : 'ON'
+            : view.mode === 'leap'
+              ? `leap · ${view.leapMode}`
+              : 'ON'
         : 'off'
 
       return h(
@@ -913,6 +1664,15 @@ window.__ModuleLoader__.load({
           ctx.slots.register({ name: 'shell.overlay', id: 'vim-nav.help', order: 901 }, HelpPanel),
         ),
       )
+      disposers.push(
+        ctx.slots.inject('shell.overlay', () =>
+          ctx.slots.register({ name: 'shell.overlay', id: 'vim-nav.leap', order: 902 }, LeapLayer),
+        ),
+      )
+
+      // Marks and the visit history outlive a reload, because a mark you have to
+      // set again after every restart is not a mark.
+      leapLoad()
 
       // The cursor box and the overlay chrome are real document rules rather
       // than inline styles, because `outline` and the theme's custom properties
@@ -1012,7 +1772,21 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots'],
       apply,
-      __vimnav: { state, arm, disarm, collectRows, collectHints, publish, currentVersion },
+      __vimnav: {
+        state,
+        arm,
+        disarm,
+        collectRows,
+        collectHints,
+        publish,
+        currentVersion,
+        openLeap,
+        leapRefresh,
+        leapMatches,
+        leapSelected,
+        rowKeyOf,
+        toggleOf,
+      },
     }
   },
 })

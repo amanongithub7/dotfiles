@@ -131,6 +131,7 @@ function matches(element, parts) {
     if (part === '[onclick]' && element.hasAttribute('onclick')) return true
     if (part === '[data-vimnav-hint]' && element.hasAttribute('data-vimnav-hint')) return true
     if (part === '[data-vimnav-row]' && element.hasAttribute('data-vimnav-row')) return true
+    if (part === '[aria-expanded]' && element.hasAttribute('aria-expanded')) return true
     if (part === '[data-vimnav-transcript]' && element.hasAttribute('data-vimnav-transcript')) return true
   }
   return false
@@ -166,12 +167,21 @@ function add(tag, attributes, text = '') {
 }
 
 const sidebar = add('div', { 'data-vimnav-sidebar': '' })
-const rowA = new FakeElement('div', { role: 'treeitem' })
+const rowA = new FakeElement('div', { role: 'treeitem', 'data-row-key': 'session:a' })
 rowA.textContent = 'session alpha'
 sidebar.appendChild(rowA)
-const rowB = new FakeElement('div', { role: 'treeitem' })
+const rowB = new FakeElement('div', { role: 'treeitem', 'data-row-key': 'session:b' })
 rowB.textContent = 'session beta'
 sidebar.appendChild(rowB)
+// The shape the app actually ships: a workspace is a treeitem whose own click
+// handler toggles it, and `aria-expanded` is the flag that says so.
+const rowWorkspace = new FakeElement('div', {
+  role: 'treeitem',
+  'data-row-key': 'workspace:w1',
+  'aria-expanded': 'true',
+})
+rowWorkspace.textContent = 'workspace climate runs'
+sidebar.appendChild(rowWorkspace)
 const transcript = add('main', { 'data-vimnav-transcript': '' })
 transcript.scrollHeight = 2000
 transcript.clientHeight = 400
@@ -239,6 +249,18 @@ const window = {
   setTimeout,
   clearTimeout,
   requestAnimationFrame: (fn) => setTimeout(fn, 0),
+  localStorage: {
+    store: new Map(),
+    getItem(key) {
+      return this.store.has(key) ? this.store.get(key) : null
+    },
+    setItem(key, value) {
+      this.store.set(key, String(value))
+    },
+    removeItem(key) {
+      this.store.delete(key)
+    },
+  },
 }
 
 globalThis.window = window
@@ -336,19 +358,32 @@ const plugin = captured.factory((name) => {
   throw new Error(`the client half required an unexpected module: ${name}`)
 })
 
+// A mark and a visit are stored across a reload, so the seam is exercised here:
+// the store is seeded before the plugin applies and read back by it.
+window.localStorage.setItem(
+  'vim-nav.leap',
+  JSON.stringify({
+    marks: [{ letter: 'z', key: 'session:a', label: 'session alpha', kind: 'session' }],
+    history: [{ key: 'session:beta', label: 'session beta', kind: 'session', at: 1 }],
+  }),
+)
+
 assert.deepEqual(plugin.inject, ['slots'], 'the declared injection list')
 
 plugin.apply(context)
 
-assert.equal(registered.length, 4, 'three slot registrations and one optional command')
+assert.equal(registered.length, 5, 'four slot registrations and one optional command')
 const hud = registered.find((entry) => entry.options && entry.options.id === 'vim-nav.hud')
 const hints = registered.find((entry) => entry.options && entry.options.id === 'vim-nav.hints')
 const help = registered.find((entry) => entry.options && entry.options.id === 'vim-nav.help')
+const leap = registered.find((entry) => entry.options && entry.options.id === 'vim-nav.leap')
 assert.ok(hud, 'the HUD registers')
 assert.ok(hints, 'the hint layer registers')
 assert.ok(help, 'the help panel registers')
+assert.ok(leap, 'the leap registers')
 assert.equal(hud.slot, 'conversation.composer.dock')
 assert.equal(hints.slot, 'shell.overlay')
+assert.equal(leap.slot, 'shell.overlay')
 assert.ok(registered.some((entry) => entry.command), 'the optional toggle command is attempted')
 
 // The cursor box is a document rule rather than an inline style, so it has to
@@ -357,7 +392,7 @@ assert.equal(styleNodes.length, 1, 'the layer inserts one style element')
 assert.equal(styleNodes[0].parentElement, body, 'and puts it in the document')
 assert.match(styleNodes[0].textContent, /\[data-vimnav-current\]/, 'carrying the cursor rule')
 
-const { state, arm, collectRows, collectHints } = plugin.__vimnav
+const { state, arm, collectRows, collectHints, leapMatches, leapSelected } = plugin.__vimnav
 
 // The layer is inert until it is armed.
 let result = fireKey({ key: 'j', code: 'KeyJ' })
@@ -371,7 +406,7 @@ assert.equal(state.armed, true, 'the entry chord arms the layer')
 
 // Rows are found, and j/k move the cursor over them. Arming parks the cursor on
 // the first row, so the first j advances rather than starts.
-assert.equal(collectRows().length, 2, 'two sidebar rows are visible to the cursor')
+assert.equal(collectRows().length, 3, 'the sidebar rows are visible to the cursor')
 assert.ok(rowA.hasAttribute('data-vimnav-current'), 'arming parks the cursor on the first row')
 result = fireKey({ key: 'j', code: 'KeyJ' })
 assert.equal(result.prevented, true, 'j is consumed while armed')
@@ -439,6 +474,84 @@ assert.ok(
   'g g scrolls back to the top',
 )
 
+// --- A workspace folds in place instead of ending the layer ---------------
+document.activeElement = body
+arm()
+fireKey({ key: 'j', code: 'KeyJ' })
+fireKey({ key: 'j', code: 'KeyJ' })
+assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'j walks the cursor onto the workspace row')
+rowWorkspace.dispatched.length = 0
+result = fireKey({ key: 'Enter', code: 'Enter' })
+assert.equal(result.prevented, true, 'Enter on a workspace is consumed')
+assert.equal(state.armed, true, 'and leaves the layer armed, because folding is not a destination')
+assert.equal(state.mode, 'normal', 'the mode stays ordinary')
+assert.ok(rowWorkspace.dispatched.includes('click'), 'having clicked the row, which is its own toggle')
+assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'with the cursor still on that workspace')
+
+// --- The leap ------------------------------------------------------------
+result = fireKey({ key: ' ', code: 'Space' })
+assert.equal(result.prevented, true, 'Space opens the leap while armed')
+assert.equal(state.mode, 'leap', 'and the mode becomes the leap')
+assert.equal(state.leapTotal, 3, 'with every row in the tree in it')
+assert.equal(state.leapIndex, 2, 'opening on the row the cursor already occupies')
+assert.equal(leapMatches().length, 3, 'and no filter yet')
+
+const leapTree = leap.component({ useVimNavState: () => state })
+assert.equal(leapTree.props['data-vimnav-ui'], 'leap', 'the leap draws itself over the window')
+rendered.push('vim-nav.leap')
+
+fireKey({ key: 'k', code: 'KeyK' })
+assert.equal(state.leapIndex, 1, 'k moves the leaping selection up')
+fireKey({ key: 'j', code: 'KeyJ' })
+assert.equal(state.leapIndex, 2, 'j moves it down again')
+fireKey({ key: 'g', code: 'KeyG' })
+assert.equal(state.leapMode, 'goto', 'g starts a filter')
+for (const character of 'beta') fireKey({ key: character, code: `Key${character.toUpperCase()}` })
+assert.equal(leapMatches().length, 1, 'typing a name filters to one row')
+assert.equal(leapMatches()[0].element, rowB, 'and it is the right row')
+fireKey({ key: 'Backspace', code: 'Backspace' })
+assert.equal(state.leapQuery, 'bet', 'Backspace erases one character')
+fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.leapQuery, '', 'the first Esc clears the filter')
+assert.equal(state.leapMode, 'goto', 'and leaves the filter open for another word')
+fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.leapMode, 'browse', 'the second Esc returns to browsing the list')
+assert.equal(state.mode, 'leap', 'with the leap still open')
+
+// Marks, including one written before this run and read back from storage.
+assert.ok(
+  state.leapMarks.some((mark) => mark.letter === 'z'),
+  'a mark stored before the plugin applied is restored',
+)
+fireKey({ key: 'j', code: 'KeyJ' })
+fireKey({ key: 'm', code: 'KeyM' })
+assert.equal(state.leapMode, 'mark', 'm waits for a letter')
+fireKey({ key: 'b', code: 'KeyB' })
+assert.equal(state.leapMode, 'browse', 'the letter completes the mark')
+const markB = state.leapMarks.find((mark) => mark.letter === 'b')
+assert.ok(markB, 'mark b is stored')
+assert.equal(markB.key, 'session:b', 'keyed by the row key the app itself wrote')
+assert.match(window.localStorage.getItem('vim-nav.leap'), /"letter":"b"/, 'and written to storage')
+fireKey({ key: "'", code: 'Quote' })
+assert.equal(state.leapMode, 'jump', "' waits for a mark letter")
+fireKey({ key: 'z', code: 'KeyZ' })
+assert.equal(leapSelected().element, rowA, 'jumping to z selects the restored row')
+
+// History: i walks back through what was opened, o forward again.
+fireKey({ key: 'j', code: 'KeyJ' })
+fireKey({ key: 'j', code: 'KeyJ' })
+assert.equal(leapSelected().element, rowWorkspace, 'the selection has moved away')
+fireKey({ key: 'i', code: 'KeyI' })
+assert.equal(leapSelected().element, rowA, 'i walks back to the row opened earlier')
+fireKey({ key: 'o', code: 'KeyO' })
+assert.equal(state.leapHistoryIndex, 0, 'o walks forward again')
+
+fireKey({ key: 'M', code: 'KeyM' })
+assert.equal(state.leapMarks.length, 0, 'M clears every mark')
+fireKey({ key: 'x', code: 'KeyX' })
+assert.equal(state.mode, 'normal', 'x closes the leap')
+assert.equal(state.armed, true, 'leaving the layer armed, as Escape does')
+
 // Every registered component renders without throwing, in hint mode so the
 // label layer actually draws instead of returning null.
 arm()
@@ -456,7 +569,8 @@ assert.equal(state.armed, false, 'the layer ends the test disarmed')
 
 assert.equal(state.ready, true, 'the layer reports itself ready')
 
-console.log('client.js smoke test passed: module id, injection, HUD/hint/help registration,')
-console.log('cursor rule in the document, entry chord, row cursor, Enter and label leaving the layer,')
+console.log('client.js smoke test passed: module id, injection, HUD/hint/help/leap registration,')
+console.log('cursor rule in the document, entry chord, row cursor, workspace folding in place,')
+console.log('Enter and label leaving the layer, the leap with filter, marks and history,')
 console.log('mapped keys winning over a focused text field, Esc, transcript scroll,')
 console.log(`and component render (${rendered.join(', ')}, ${state.rowsLabel}).`)
