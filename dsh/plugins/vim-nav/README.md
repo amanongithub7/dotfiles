@@ -46,6 +46,23 @@ HUD says `text field has focus, Esc to type` in that state, and `f` still refuse
 to open hint mode there, so the label letters can never be typed into the field
 by accident.
 
+## When Enter folds instead of opening
+
+`Enter` and `o` decide what to do from one question: does the row carry
+`aria-expanded` itself? The workspace row does, and its own click handler
+toggles it, so the plugin clicks the row, leaves the layer armed and keeps the
+cursor on it. Nothing else folds.
+
+The distinction has to be that strict, because the app puts `aria-expanded` on
+other things inside a row. `ContextMenuButton` in
+`@deepseek-ai/dsh-client-ui-context-menu` renders `"aria-expanded": expanded`
+from the menu's own open state, so the "..." button that ships inside every
+session row advertises `aria-expanded="false"` while its menu is closed. A rule
+that searched the row for any `aria-expanded` click that button and opened the
+session's settings menu instead of the session; reading only the row's own
+attribute, and refusing any element that announces itself with
+`aria-haspopup`, is what keeps the two apart.
+
 ## The leap
 
 `Space` opens a translucent card at the top centre of the window: every
@@ -186,8 +203,8 @@ Remove with `plugin_manager { action: remove_bundle, target: "@aman/dsh-vim-nav"
 
 ## Where the design still holds together loosely
 
-Three things are deliberate choices rather than measurements, and the second
-depends on markup this plugin does not own.
+Four things here are deliberate choices rather than measurements, and the fold
+rule changed once real use contradicted the first guess.
 
 Activating a row dispatches synthetic `pointerdown`, `mousedown`,
 `pointerup`, `mouseup` and `click` events and then calls `focus()` on the
@@ -196,11 +213,11 @@ one does, so a target that expects focus before it reacts may need a second
 press; typing into a field still requires a real click or a tab.
 
 The fold rule and the leap both read `aria-expanded` and `data-row-key` off the
-rows the app renders. Those attributes were confirmed in the shipped
-`@deepseek-ai/dsh-client-ui-workspace` bundle rather than in a running window,
-so the workspace half of `Enter` is the least verified part of this plugin: it
-is correct if that bundle is, and it degrades safely if it is not, because a
-row without `aria-expanded` is simply treated as a destination.
+rows the app renders, and both attributes come from the shipped bundles rather
+than from a running window. The menu-button mistake described under "When Enter
+folds instead of opening" is why the smoke test's fake sidebar now carries the
+same "..." button the application ships, so a rule that reads too widely fails
+the test rather than a real session.
 
 The row cursor looks for `role="treeitem"`, `role="tab"`, `role="option"`,
 `role="listitem"` and `data-vimnav-row`. Session rows in the sidebar carry
@@ -208,6 +225,7 @@ The row cursor looks for `role="treeitem"`, `role="tab"`, `role="option"`,
 rows without one of those roles is invisible to `j` and `k` and absent from the
 leap until it is added to the selector list.
 
-The fold behaviour and the leap are newer than the last restart, so they have
-not yet been used in the running window; the smoke test exercises the key
-handler, not the app.
+Folding a workspace in place was confirmed in the running window on
+2026-12-17; the leap and the menu-button fix are newer than the last restart
+and have not been used there yet, because the smoke test exercises the key
+handler and not the application.

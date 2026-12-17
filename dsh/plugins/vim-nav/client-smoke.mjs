@@ -169,6 +169,16 @@ function add(tag, attributes, text = '') {
 const sidebar = add('div', { 'data-vimnav-sidebar': '' })
 const rowA = new FakeElement('div', { role: 'treeitem', 'data-row-key': 'session:a' })
 rowA.textContent = 'session alpha'
+// The shape the app actually ships for a session: the row itself does not fold,
+// but the "..." button inside its action strip carries aria-expanded, because
+// the context-menu trigger reports its own open state there.
+const menuButton = new FakeElement('button', {
+  'data-context-menu-trigger': '',
+  'aria-haspopup': 'menu',
+  'aria-expanded': 'false',
+})
+menuButton.textContent = '...'
+rowA.appendChild(menuButton)
 sidebar.appendChild(rowA)
 const rowB = new FakeElement('div', { role: 'treeitem', 'data-row-key': 'session:b' })
 rowB.textContent = 'session beta'
@@ -414,12 +424,15 @@ assert.ok(rowB.hasAttribute('data-vimnav-current'), 'j moves the cursor to the n
 fireKey({ key: 'k', code: 'KeyK' })
 assert.ok(rowA.hasAttribute('data-vimnav-current'), 'k moves it back up')
 
-// Enter activates whatever the cursor is on, and the layer turns off with it:
-// the click is done, so an armed layer would only swallow the keys the opened
-// view expects next.
+// Enter opens whatever the cursor is on, and the layer turns off with it: the
+// click is done, so an armed layer would only swallow the keys the opened view
+// expects next. The point of the menu button here is that it must not be
+// clicked: it is inside the row and it carries aria-expanded="false", and
+// reading that as "this row folds" opened the session's settings menu instead.
 rowA.onEvent = null
 fireKey({ key: 'Enter', code: 'Enter' })
 assert.ok(rowA.dispatched.includes('click'), 'Enter clicks the row under the cursor')
+assert.deepEqual(menuButton.dispatched, [], 'and never the context-menu button inside it')
 assert.equal(state.armed, false, 'Enter leaves the layer once the row is open')
 assert.equal(rowA.hasAttribute('data-vimnav-current'), false, 'and clears the cursor box')
 

@@ -385,11 +385,20 @@ window.__ModuleLoader__.load({
      * The twisty of an expandable row, or null when the row does not fold. A
      * workspace and a sub-workspace are `div[role="treeitem"][aria-expanded]`
      * whose own click handler toggles them, so the row is its own toggle.
+     *
+     * Only the row's own attribute counts. Searching inside it for
+     * `aria-expanded` was a mistake worth recording: the app's context-menu
+     * trigger (`ContextMenuButton` in `@deepseek-ai/dsh-client-ui-context-menu`)
+     * sets `aria-expanded` from its open state unconditionally, so the "..." 
+     * button that ships inside every session row reads as a collapsed
+     * disclosure control, and clicking it opens the session's settings menu
+     * instead of the session.
      */
     function toggleOf(element) {
+      if (element === null || element === undefined) return null
+      if (element.hasAttribute?.('aria-haspopup') === true) return null
       if (element.hasAttribute?.(EXPANDED_ATTRIBUTE) === true) return element
-      const inside = element.querySelector?.(`[${EXPANDED_ATTRIBUTE}]`)
-      return inside || null
+      return null
     }
 
     /** True, false, or null when the row does not fold at all. */
