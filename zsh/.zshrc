@@ -120,6 +120,9 @@ setopt hist_save_no_dups
 setopt hist_ignore_dups
 setopt hist_find_no_dups 
 
+# tmux-sessionizer keybind
+bindkey -s ^o "tmux-sessionizer\n"
+
 # oh-my-zsh update policy is set above, before oh-my-zsh.sh is sourced
 
 # auto-completion key bindings for previous and next
@@ -197,5 +200,5 @@ export PATH="$PYENV_ROOT/bin:$PYENV_ROOT/shims:$PATH"
 
 # always enter a tmux session when a z shell is initialized
 if command -v tmux &> /dev/null && [ -z "$TMUX" ]; then
-  tmux new-session -A -s default
+  tmux new-session -A -s home
 fi
