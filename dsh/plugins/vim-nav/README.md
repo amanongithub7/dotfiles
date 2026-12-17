@@ -86,6 +86,9 @@ travels there as well and the rest of the window stays clickable.
 | `m` | wait for a letter, then store the selected row under it |
 | `'` | wait for a letter, then select the marked row |
 | `M` | clear every mark |
+| `d` | delete the selected workspace, or archive the selected session, after asking |
+| `r` | rename the selected workspace or session, typing the new name into the card |
+| `a` | archive the selected session, or unarchive one that already is archived |
 | `i` / `o` | walk back / forward through the rows you opened, selecting each |
 | `x` | close the leap, staying armed |
 | `Esc` | the filter first, then a pending mark or jump, then the card itself |
@@ -103,6 +106,28 @@ folded away says so instead of jumping somewhere wrong.
 Filtering is a subsequence match with a nudge towards word starts and adjacent
 letters, so `alp` ranks `session alpha` above a row that merely contains those
 three letters far apart.
+
+### Acting on a row
+
+Three keys change something instead of travelling: `d`, `r` and `a`. They write
+through the same services the app's own row menu calls, so a delete, an archive
+and a rename reached from the card are the same operation the pointer would have
+run, and the app's rules apply unchanged. A rename is checked against the name in
+the card's header, and a workspace rename refuses a name another workspace
+already has before it spends a round trip.
+
+The irreversible directions ask first. `d` on a workspace, `r` on either kind
+and `a` on a live session put a question in the card, and only `y`, `Y` or
+`Enter` answers yes, so a key pressed while browsing cannot remove anything.
+When the app refuses to archive a session because it still has work running, the
+question comes back naming that work and offers the stop-and-retry the app's own
+dialog offers.
+
+`a` on a session that already is archived needs no question, because that
+direction is the reversible one. A workspace row answers that a workspace has no
+archive at all, since `d` removes its registration rather than its sessions. If
+your access does not allow the operation, the card says it is not allowed here
+and leaves the row alone.
 
 ## Why it does not use `ctx.shortcuts`
 
@@ -217,9 +242,10 @@ rather than as a rule.
   this directory checks the module id, the injection list, the four slot
   registrations, the entry chord, the row cursor, workspace folding in place,
   hint labels, the leap with its filter, marks and history, the text-field
-  pass-through, `Esc` and the transcript scroll, and renders each component once,
-  including the pill's one-line translucent geometry and its absence while
-  disarmed.
+  pass-through, `Esc` and the transcript scroll, the leap's delete, archive and
+  rename keys against fake services that record what they were handed, and it
+  renders each component once in every mode the leap card has, including the
+  pill's one-line translucent geometry and its absence while disarmed.
 - `cordis.patch.yml` — the loader row. The row id is the loader key, so it must
   not change between installs.
 - `README.md` — this file, including the measurements above.
@@ -260,3 +286,11 @@ Folding a workspace in place was confirmed in the running window on
 2026-12-17; the leap, the menu-button fix and the pill's move out of the composer
 dock are newer than the last restart and have not been used there yet, because
 the smoke test exercises the key handler and not the application.
+
+The delete, archive and rename keys talk to the app's services through
+`ctx.get`, which is a guess about how a client plugin may reach a service at
+all: the smoke test hands the layer a fake context, so it proves the calls and
+their arguments rather than the app's willingness to answer them. If a service
+is absent, or refuses because the session is running work, the card reports the
+refusal in the footer instead of failing silently, so the first live use will
+show which of the two it was.

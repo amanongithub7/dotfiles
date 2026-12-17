@@ -71,6 +71,10 @@ window.__ModuleLoader__.load({
       leapMarks: [],
       leapHistory: [],
       leapHistoryIndex: -1,
+      // A workspace delete, a session archive or a rename waits here while the
+      // leap asks for the confirmation: the card draws the question and the
+      // keyboard answers it.
+      leapAction: null,
       // The row the cursor owes its position to once the app has re-rendered.
       // Folding a workspace replaces the row under the cursor, and without this
       // the cursor drops to the top of the list instead of staying where the
@@ -720,6 +724,7 @@ window.__ModuleLoader__.load({
       state.leapMode = 'browse'
       state.leapQuery = ''
       state.leapHistoryIndex = -1
+      state.leapAction = null
       const items = leapRefresh()
       const matches = leapMatches()
       // Start on the row the cursor already occupies: the leap is a way to
@@ -734,6 +739,7 @@ window.__ModuleLoader__.load({
       state.mode = 'normal'
       state.leapMode = 'browse'
       state.leapQuery = ''
+      state.leapAction = null
       publish(reason || 'normal')
     }
 
@@ -854,6 +860,357 @@ window.__ModuleLoader__.load({
       publish(`history ${index + 1}/${history.length} · ${entry.label}`)
     }
 
+    /* ------------------------------------------------------------------ *
+     * Acting on a row.
+     *
+     * The leap is where a row is found, so it is also where a workspace is
+     * deleted and a session is archived or renamed. These calls go to the same
+     * services the app's own row menu calls rather than to the menu itself: a
+     * menu would need a synthetic click, a label matched in whatever locale is
+     * loaded, and a second synthetic text entry for a rename, whereas a service
+     * call is the operation the menu was going to invoke anyway.
+     *
+     * `ctx.get` is the accessor that may answer undefined, so a profile that
+     * wires fewer services makes these keys refuse politely instead of failing
+     * the fiber. That read stays inside one helper whose catch body touches no
+     * service, for the same reason.
+     * ------------------------------------------------------------------ */
+
+    let pluginContext = null
+
+    function clientService(name) {
+      try {
+        const get = pluginContext === null ? undefined : pluginContext.get
+        if (typeof get !== 'function') return undefined
+        const found = get.call(pluginContext, name)
+        return found === null || found === undefined ? undefined : found
+      } catch (error) {
+        return undefined
+      }
+    }
+
+    /** The app's own id for a row, read from the key the app writes on it. */
+    function rowIdOf(item) {
+      if (item === null || item === undefined) return null
+      if (item.kind !== 'workspace' && item.kind !== 'session') return null
+      const prefix = item.kind + ':'
+      if (typeof item.key !== 'string' || item.key.slice(0, prefix.length) !== prefix) return null
+      const id = item.key.slice(prefix.length)
+      // `leapCollect` suffixes a duplicate key with `#2`, and no id carries one.
+      if (id === '' || id.includes('#')) return null
+      return id
+    }
+
+    /**
+     * Whether the Host would allow this operation here. A missing service, or a
+     * source that cannot say, answers true: the call itself is the authority,
+     * and this only saves a round trip whose answer is already known.
+     */
+    function actionAllowed(target, id, endpoint) {
+      const access = clientService('remoteAccess')
+      if (access === undefined || typeof access.source !== 'function') return true
+      try {
+        const source = access.source(target, id, endpoint)
+        if (source === null || source === undefined) return true
+        if (typeof source.getSnapshot !== 'function') return true
+        return source.getSnapshot() !== false
+      } catch (error) {
+        return true
+      }
+    }
+
+    /** What a refusal says when it means "this session still has running work". */
+    function activityRefusal(reason) {
+      if (!(reason instanceof Error) || reason.name !== 'WorkspaceArchiveError') return null
+      const rpc = reason.rpcError
+      if (rpc === null || typeof rpc !== 'object' || rpc.code !== 'workspace/session-active') return null
+      const details = rpc.details === null || typeof rpc.details !== 'object' ? undefined : rpc.details
+      const activity = details === undefined ? undefined : details.activity
+      if (!Array.isArray(activity)) return null
+      let running = 0
+      for (const entry of activity) {
+        if (entry !== null && typeof entry === 'object' && Array.isArray(entry.items)) running += entry.items.length
+      }
+      if (running === 0) return 'running work'
+      return running + ' running ' + (running === 1 ? 'entry' : 'entries')
+    }
+
+    function messageOf(reason) {
+      if (reason instanceof Error && reason.message !== '') return reason.message
+      const text = String(reason === undefined || reason === null ? '' : reason)
+      return text === '' ? 'no reason given' : text
+    }
+
+    /** One line naming what an action would do, for the question and the report. */
+    function describeAction(action) {
+      const verb =
+        action.kind === 'delete'
+          ? 'delete'
+          : action.kind === 'archive'
+            ? 'archive'
+            : action.kind === 'stop-archive'
+              ? 'stop and archive'
+              : action.kind === 'unarchive'
+                ? 'unarchive'
+                : String(action.kind)
+      return verb + ' ' + action.target + ' “' + action.label + '”'
+    }
+
+    function clearLeapAction() {
+      state.leapAction = null
+      state.leapMode = 'browse'
+    }
+
+    /** The selected row as an id a service understands, or null with a note. */
+    function leapTarget() {
+      const item = leapSelected()
+      const id = rowIdOf(item)
+      if (id === null) {
+        publish('this row is not a workspace or a session, so it has no action')
+        return null
+      }
+      return { item, id }
+    }
+
+    function askBefore(action, question) {
+      state.leapAction = {
+        kind: action.kind,
+        target: action.target,
+        id: action.id,
+        label: action.label,
+        draft: '',
+        busy: false,
+      }
+      state.leapMode = 'confirm'
+      publish(question + ' · y confirm · Esc or any other key cancels')
+    }
+
+    /**
+     * `d`: the destructive thing this row can actually do. A session has no
+     * delete in DSH and a workspace has no archive, so the key asks the row what
+     * it is and the question says which of the two is about to happen.
+     */
+    function leapRemove() {
+      const target = leapTarget()
+      if (target === null) return
+      if (target.item.kind === 'workspace') {
+        if (!actionAllowed('workspace', target.id, 'workspace/delete')) {
+          publish('deleting a workspace is not allowed here')
+          return
+        }
+        askBefore(
+          { kind: 'delete', target: 'workspace', id: target.id, label: target.item.label },
+          'delete workspace “' + target.item.label + '”? this removes the registration, not the sessions or the files',
+        )
+        return
+      }
+      leapArchive()
+    }
+
+    /** `a` on a session is archive, or unarchive when it already is archived. */
+    function leapArchive() {
+      const target = leapTarget()
+      if (target === null) return
+      if (target.item.kind === 'workspace') {
+        publish('a workspace has no archive — d removes its registration instead')
+        return
+      }
+      if (isArchived(target.id)) {
+        // Unarchiving is the reversible direction, so it asks nothing.
+        runLeapAction({
+          kind: 'unarchive',
+          target: 'session',
+          id: target.id,
+          label: target.item.label,
+          draft: '',
+          busy: false,
+        })
+        return
+      }
+      if (!actionAllowed('session', target.id, 'workspace/archiveSession')) {
+        publish('archiving a session is not allowed here')
+        return
+      }
+      askBefore(
+        { kind: 'archive', target: 'session', id: target.id, label: target.item.label },
+        'archive session “' + target.item.label + '”?',
+      )
+    }
+
+    /** Whether the app currently reports this session as archived. */
+    function isArchived(id) {
+      const workspaces = clientService('workspaces')
+      try {
+        const list = workspaces === undefined ? undefined : workspaces.list
+        const snapshot = list === undefined || typeof list.getSnapshot !== 'function' ? undefined : list.getSnapshot()
+        const ids = snapshot === null || typeof snapshot !== 'object' ? undefined : snapshot.archivedSessionIds
+        if (Array.isArray(ids)) return ids.includes(id)
+      } catch (error) {
+        /* a service that cannot answer yet is not an archived row */
+      }
+      return false
+    }
+
+    /** The app's own workspace list, for the two rename rules it enforces. */
+    function workspaceList() {
+      const workspaces = clientService('workspaces')
+      try {
+        const list = workspaces === undefined ? undefined : workspaces.list
+        const snapshot = list === undefined || typeof list.getSnapshot !== 'function' ? undefined : list.getSnapshot()
+        const items = snapshot === null || typeof snapshot !== 'object' ? undefined : snapshot.items
+        if (Array.isArray(items)) return items
+      } catch (error) {
+        /* an unreadable list has no titles to compare against */
+      }
+      return []
+    }
+
+    /** `r`: a name line in the card, applied on Enter and dropped on Esc. */
+    function leapRename() {
+      const target = leapTarget()
+      if (target === null) return
+      const endpoint = target.item.kind === 'workspace' ? 'workspace/rename' : 'session/rename'
+      if (!actionAllowed(target.item.kind, target.id, endpoint)) {
+        publish('renaming this ' + target.item.kind + ' is not allowed here')
+        return
+      }
+      const stored = workspaceList().find((entry) => entry.workspaceId === target.id)
+      state.leapAction = {
+        kind: 'rename',
+        target: target.item.kind,
+        id: target.id,
+        label: target.item.label,
+        // The stored title, not the row's text: the row is a button whose text
+        // carries counts, so it is not the name to compare against.
+        storedTitle: stored === undefined ? target.item.label : stored.title,
+        draft: '',
+        busy: false,
+      }
+      state.leapMode = 'rename'
+      publish(
+        'rename ' +
+          target.item.kind +
+          ' “' +
+          target.item.label +
+          '” — type the new name, Enter to apply, Esc to cancel',
+      )
+    }
+
+    /**
+     * Run one action and report it in the pill. Every path ends with the leap
+     * still open, because a delete and an archive change the list under the
+     * selection and the user should see what happened rather than land
+     * somewhere else.
+     */
+    async function runLeapAction(action) {
+      if (action === null || action === undefined || action.busy) return
+      action.busy = true
+      const described = describeAction(action)
+      publish(described + '…')
+      let note = described + ' — done'
+      try {
+        await performLeapAction(action)
+      } catch (error) {
+        const running = action.kind === 'archive' ? activityRefusal(error) : null
+        if (running !== null) {
+          // The app answers this refusal with a second dialog whose action is
+          // the same archive with the running work stopped.
+          state.leapAction = { ...action, kind: 'stop-archive', busy: false }
+          state.leapMode = 'confirm'
+          publish('this session has ' + running + ' — y stops the work and archives it · Esc cancels')
+          return
+        }
+        note = described + ' — refused: ' + messageOf(error)
+      }
+      state.leapAction = null
+      state.leapMode = 'browse'
+      // A deleted workspace and an archived session both leave the list, so the
+      // selection is clamped onto whatever is still there.
+      leapRefresh()
+      const matches = leapMatches()
+      state.leapIndex = Math.max(0, Math.min(matches.length - 1, state.leapIndex))
+      if (matches.length > 0) setCursor(matches[state.leapIndex].element)
+      publish(note)
+    }
+
+    async function performLeapAction(action) {
+      if (action.kind === 'delete') {
+        const workspaces = clientService('workspaces')
+        if (workspaces === undefined || typeof workspaces.delete !== 'function') {
+          throw new Error('the workspaces service is not available')
+        }
+        await workspaces.delete(action.id)
+        return
+      }
+      if (action.kind === 'archive' || action.kind === 'stop-archive') {
+        const stop = action.kind === 'stop-archive' ? { stopActivity: true } : undefined
+        // `uiWorkspace` is what the app's own archive button calls, and the
+        // workspaces service is the same operation one layer down, so the
+        // wrapper is preferred and the fallback keeps the key working.
+        const uiWorkspace = clientService('uiWorkspace')
+        if (uiWorkspace !== undefined && typeof uiWorkspace.archiveSession === 'function') {
+          await uiWorkspace.archiveSession(action.id, stop)
+          return
+        }
+        const workspaces = clientService('workspaces')
+        if (workspaces !== undefined && typeof workspaces.archiveSession === 'function') {
+          await workspaces.archiveSession(action.id, stop)
+          return
+        }
+        throw new Error('no service offers archiveSession')
+      }
+      if (action.kind === 'unarchive') {
+        const uiWorkspace = clientService('uiWorkspace')
+        if (uiWorkspace !== undefined && typeof uiWorkspace.unarchiveSession === 'function') {
+          await uiWorkspace.unarchiveSession(action.id)
+          return
+        }
+        const workspaces = clientService('workspaces')
+        if (workspaces !== undefined && typeof workspaces.unarchiveSession === 'function') {
+          await workspaces.unarchiveSession(action.id)
+          return
+        }
+        throw new Error('no service offers unarchiveSession')
+      }
+      if (action.kind === 'rename') {
+        await performRename(action)
+        return
+      }
+      throw new Error('the leap does not know how to ' + String(action.kind))
+    }
+
+    async function performRename(action) {
+      const title = action.draft.trim()
+      if (title === '') throw new Error('a name cannot be empty')
+      if (action.target === 'workspace') {
+        const workspaces = clientService('workspaces')
+        if (workspaces === undefined || typeof workspaces.rename !== 'function') {
+          throw new Error('the workspaces service is not available')
+        }
+        // The two rules the app's own rename dialog enforces, so the leap
+        // refuses in the same words instead of spending a round trip on it.
+        if (title === action.storedTitle) throw new Error('that is already its name')
+        const clash = workspaceList().some(
+          (entry) => entry.workspaceId !== action.id && entry.title === title,
+        )
+        if (clash) throw new Error('another workspace is already called “' + title + '”')
+        await workspaces.rename(action.id, title)
+        return
+      }
+      const sessions = clientService('sessions')
+      if (sessions === undefined || typeof sessions.using !== 'function') {
+        throw new Error('the sessions service is not available')
+      }
+      // The app renames a session through its own reference (`sessions.using`),
+      // and the source string is accounting only, so this is the app's call.
+      const result = await sessions.using(action.id, { source: 'workspaceOperation' }, (reference) =>
+        reference.binding.session.rename(title),
+      )
+      if (result !== null && result !== undefined && result.ok === false) {
+        throw new Error(messageOf(result.error))
+      }
+    }
+
     function leapLoad() {
       try {
         const raw = window.localStorage?.getItem(LEAP_STORAGE_KEY)
@@ -895,6 +1252,36 @@ window.__ModuleLoader__.load({
     }
 
     function handleLeapKey(key) {
+      if (state.leapMode === 'confirm') {
+        const action = state.leapAction
+        if (action === null || action.busy) return
+        if (key === 'y' || key === 'Y' || key === 'Enter') {
+          runLeapAction(action)
+          return
+        }
+        // Any other key cancels: a confirmation a stray keystroke can answer is
+        // not a confirmation.
+        publish(describeAction(action) + ' — cancelled')
+        clearLeapAction()
+        return
+      }
+      if (state.leapMode === 'rename') {
+        const action = state.leapAction
+        if (action === null || action.busy) return
+        if (key === 'Backspace') action.draft = action.draft.slice(0, -1)
+        else if (key === 'Enter') {
+          runLeapAction(action)
+          return
+        } else if (key === 'Escape' || key === 'x') {
+          publish('rename ' + action.target + ' “' + action.label + '” — cancelled')
+          clearLeapAction()
+          return
+        } else if (key === ' ') action.draft += ' '
+        else if (key.length === 1) action.draft += key
+        else return
+        publish('rename ' + action.target + ' “' + action.label + '” → “' + action.draft + '”')
+        return
+      }
       if (state.leapMode === 'mark') {
         if (key.length === 1) leapMark(key.toLowerCase())
         return
@@ -951,6 +1338,15 @@ window.__ModuleLoader__.load({
         case ' ':
           leapCommit()
           return
+        case 'd':
+          leapRemove()
+          return
+        case 'r':
+          leapRename()
+          return
+        case 'a':
+          leapArchive()
+          return
         case 'x':
           closeLeap('leap closed — still armed')
           return
@@ -967,6 +1363,7 @@ window.__ModuleLoader__.load({
       state.leapQuery = ''
       state.leapMode = 'browse'
       state.leapHistoryIndex = -1
+      state.leapAction = null
       ensureCursor()
       publish('vim-nav on — Esc to leave, Space for the leap, ? for keys')
     }
@@ -979,6 +1376,7 @@ window.__ModuleLoader__.load({
       state.leapMode = 'browse'
       state.leapQuery = ''
       state.followKey = ''
+      state.leapAction = null
       clearCursor()
       publish(reason || 'off')
     }
@@ -1043,6 +1441,14 @@ window.__ModuleLoader__.load({
           state.leapQuery = ''
           state.leapIndex = 0
           publish('browse — filter cleared')
+          return
+        }
+        if (state.leapMode === 'confirm' || state.leapMode === 'rename') {
+          // A pending action is the one thing Esc still has to cancel, and the
+          // question is what names it.
+          const pending = state.leapAction
+          publish((pending === null ? 'the action' : describeAction(pending)) + ' — cancelled')
+          clearLeapAction()
           return
         }
         if (state.leapMode !== 'browse') {
@@ -1245,6 +1651,9 @@ window.__ModuleLoader__.load({
       ["'", 'go to a stored mark'],
       ['M', 'clear every mark'],
       ['i / o', 'walk back / forward through what you opened'],
+      ['d', 'delete the selected workspace, or archive the selected session'],
+      ['r', 'rename the selected workspace or session'],
+      ['a', 'archive the selected session, or unarchive it when it already is'],
       ['x / Esc', 'close the leap'],
     ]
 
@@ -1337,7 +1746,11 @@ window.__ModuleLoader__.load({
             ? 'MARK'
             : view.leapMode === 'jump'
               ? 'JUMP'
-              : 'LEAP'
+              : view.leapMode === 'confirm'
+                ? 'CONFIRM'
+                : view.leapMode === 'rename'
+                  ? 'RENAME'
+                  : 'LEAP'
 
       const legend =
         view.leapMode === 'goto'
@@ -1346,7 +1759,11 @@ window.__ModuleLoader__.load({
             ? 'press a letter to store the selected row'
             : view.leapMode === 'jump'
               ? 'press a mark letter'
-              : "j/k move · g filter · Enter open · Space open+leave · m mark · ' jump · i/o history · x close"
+              : view.leapMode === 'confirm'
+                ? 'y confirms · any other key cancels'
+                : view.leapMode === 'rename'
+                  ? 'type the new name · Enter applies · Backspace erases · Esc cancels'
+                  : "j/k move · g filter · Enter open · Space open+leave · m mark · ' jump · i/o history · x close"
 
       const rows = visible.map((item, offset) => {
         const index = first + offset
@@ -1511,6 +1928,13 @@ window.__ModuleLoader__.load({
               },
             },
             legend,
+            view.leapMode === 'browse'
+              ? h(
+                  'div',
+                  { style: { marginTop: '2px', opacity: 0.85 } },
+                  'd delete a workspace / archive a session · r rename · a unarchive a session',
+                )
+              : null,
           ),
         ),
       )
@@ -1662,6 +2086,10 @@ window.__ModuleLoader__.load({
 
     function apply(ctx) {
       const disposers = []
+      // The leap reaches the workspace and session services through this, which
+      // is how it deletes a workspace, archives a session and renames either one
+      // without going near the app's own menus.
+      pluginContext = ctx
 
       // Every layer is an overlay fixed to the window. The armed pill used to
       // live in `conversation.composer.dock`, which allocates space under the
@@ -1819,6 +2247,7 @@ window.__ModuleLoader__.load({
         leapRefresh,
         leapMatches,
         leapSelected,
+        leapSelect,
         rowKeyOf,
         toggleOf,
       },

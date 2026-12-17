@@ -336,6 +336,78 @@ assert.equal(captured.id, '@aman/dsh-vim-nav', 'the module id must match the bun
 assert.equal(typeof captured.factory, 'function', 'the module must export a factory')
 
 const registered = []
+
+/* The services the leap writes through. The leap calls the same services the
+ * app's own row menu calls, so the arguments recorded here are the assertion
+ * surface: no menu is clicked anywhere in this file. */
+const calls = { deleted: [], archived: [], unarchived: [], renamedWorkspace: [], renamedSession: [] }
+const serviceData = {
+  items: [
+    { workspaceId: 'w1', title: 'workspace climate runs' },
+    { workspaceId: 'w2', title: 'other' },
+  ],
+  archivedSessionIds: [],
+  deny: [],
+  refuseArchive: false,
+}
+const services = {
+  workspaces: {
+    list: {
+      getSnapshot: () => ({
+        items: serviceData.items,
+        archivedSessionIds: serviceData.archivedSessionIds,
+      }),
+    },
+    delete: async (id) => {
+      calls.deleted.push(id)
+    },
+    rename: async (id, title) => {
+      calls.renamedWorkspace.push({ id, title })
+      return { workspaceId: id, title }
+    },
+    // The fallback path: the leap prefers uiWorkspace, so this must stay unused.
+    archiveSession: async (id, options) => {
+      calls.archived.push({ id, options, via: 'workspaces' })
+    },
+  },
+  uiWorkspace: {
+    archiveSession: async (id, options) => {
+      calls.archived.push({ id, options, via: 'uiWorkspace' })
+      if (serviceData.refuseArchive === true && options === undefined) {
+        const error = new Error('the session still has running work')
+        error.name = 'WorkspaceArchiveError'
+        error.rpcError = {
+          code: 'workspace/session-active',
+          details: { activity: [{ kind: 'turn', items: [{ id: 't1', label: 'a turn' }] }] },
+        }
+        throw error
+      }
+    },
+    unarchiveSession: async (id) => {
+      calls.unarchived.push(id)
+    },
+  },
+  sessions: {
+    // The app renames a session through its own reference, so the fake takes the
+    // same three arguments and calls the operation it was handed.
+    using: async (id, options, operation) =>
+      operation({
+        binding: {
+          session: {
+            rename: async (title) => {
+              calls.renamedSession.push({ id, title })
+              return { ok: true }
+            },
+          },
+        },
+      }),
+  },
+  remoteAccess: {
+    source: (target, id, endpoint) => ({
+      getSnapshot: () => !serviceData.deny.includes(`${target}:${id}:${endpoint}`),
+    }),
+  },
+}
 let injectKey = ''
 const context = {
   logger: { info() {}, warn() {}, error() {} },
@@ -354,6 +426,9 @@ const context = {
       registered.push({ slot: injectKey, options, component })
       return () => {}
     },
+  },
+  get(name) {
+    return services[name]
   },
   shortcuts: {
     register(command) {
@@ -404,7 +479,7 @@ assert.equal(styleNodes.length, 1, 'the layer inserts one style element')
 assert.equal(styleNodes[0].parentElement, body, 'and puts it in the document')
 assert.match(styleNodes[0].textContent, /\[data-vimnav-current\]/, 'carrying the cursor rule')
 
-const { state, arm, collectRows, collectHints, leapMatches, leapSelected } = plugin.__vimnav
+const { state, arm, collectRows, collectHints, leapMatches, leapSelected, leapSelect } = plugin.__vimnav
 
 // The layer is inert until it is armed.
 let result = fireKey({ key: 'j', code: 'KeyJ' })
@@ -578,6 +653,142 @@ fireKey({ key: 'x', code: 'KeyX' })
 assert.equal(state.mode, 'normal', 'x closes the leap')
 assert.equal(state.armed, true, 'leaving the layer armed, as Escape does')
 
+// --- Acting on a row: delete, archive and rename -------------------------
+// The leap writes through the same services the app's own row menu calls, so
+// every check below reads the arguments those services were handed.
+const settle = async () => {
+  for (let i = 0; i < 12; i += 1) await Promise.resolve()
+}
+
+fireKey({ key: ' ', code: 'Space' })
+assert.equal(state.mode, 'leap', 'the leap reopens for the action keys')
+leapSelect(2)
+assert.equal(leapSelected().element, rowWorkspace, 'parked on the workspace row')
+
+// d asks before it deletes, and anything but y cancels.
+fireKey({ key: 'd', code: 'KeyD' })
+assert.equal(state.leapMode, 'confirm', 'd asks first on a workspace')
+assert.equal(state.leapAction.kind, 'delete')
+assert.equal(state.leapAction.id, 'w1', 'the id is the one the app wrote on the row')
+assert.equal(calls.deleted.length, 0, 'nothing is deleted before the answer')
+assert.match(state.lastAction, /delete workspace “workspace climate runs”\?/, 'and the question names the row')
+fireKey({ key: 'n', code: 'KeyN' })
+assert.equal(state.leapMode, 'browse', 'another key cancels the question')
+assert.equal(state.leapAction, null, 'leaving no pending action behind')
+assert.equal(calls.deleted.length, 0, 'and the delete never ran')
+
+// Browsing has no confirm key of its own.
+fireKey({ key: 'y', code: 'KeyY' })
+assert.equal(calls.deleted.length, 0, 'y outside a question is not a confirmation')
+
+fireKey({ key: 'd', code: 'KeyD' })
+fireKey({ key: 'y', code: 'KeyY' })
+await settle()
+assert.deepEqual(calls.deleted, ['w1'], 'y deletes the workspace through the service')
+assert.equal(state.leapMode, 'browse', 'and the leap stays open afterwards')
+assert.equal(state.mode, 'leap', 'still on the list it just changed')
+
+// a on a live session asks, then archives through the app's own entry point.
+leapSelect(0)
+assert.equal(leapSelected().element, rowA)
+fireKey({ key: 'a', code: 'KeyA' })
+assert.equal(state.leapMode, 'confirm', 'archiving a live session asks first')
+fireKey({ key: 'y', code: 'KeyY' })
+await settle()
+assert.deepEqual(
+  calls.archived,
+  [{ id: 'a', options: undefined, via: 'uiWorkspace' }],
+  'and it uses the wrapper the app itself calls',
+)
+
+// An archived session unarchives without a question, because that direction is
+// the reversible one.
+serviceData.archivedSessionIds.push('b')
+leapSelect(1)
+assert.equal(leapSelected().element, rowB)
+fireKey({ key: 'a', code: 'KeyA' })
+await settle()
+assert.deepEqual(calls.unarchived, ['b'], 'a unarchives a session that already is archived')
+assert.equal(state.leapMode, 'browse', 'with no question in the way')
+
+// A refusal that names running work becomes the stop-and-retry the app's own
+// dialog offers, rather than a dead end.
+serviceData.refuseArchive = true
+leapSelect(0)
+fireKey({ key: 'a', code: 'KeyA' })
+fireKey({ key: 'y', code: 'KeyY' })
+await settle()
+assert.equal(state.leapMode, 'confirm', 'the refusal asks again instead of giving up')
+assert.equal(state.leapAction.kind, 'stop-archive', 'with the stop-and-archive form')
+assert.match(state.lastAction, /1 running entry/, 'naming what is running')
+fireKey({ key: 'y', code: 'KeyY' })
+await settle()
+assert.deepEqual(
+  calls.archived[calls.archived.length - 1],
+  { id: 'a', options: { stopActivity: true }, via: 'uiWorkspace' },
+  'and the second y stops the work and archives',
+)
+serviceData.refuseArchive = false
+
+// r types a name in the card and applies it on Enter.
+leapSelect(1)
+fireKey({ key: 'r', code: 'KeyR' })
+assert.equal(state.leapMode, 'rename', 'r opens the name line')
+assert.equal(state.leapAction.draft, '', 'starting empty rather than prefilled')
+for (const character of 'renamed') fireKey({ key: character, code: `Key${character.toUpperCase()}` })
+assert.equal(state.leapAction.draft, 'renamed', 'the name is typed into the card')
+fireKey({ key: 'Backspace', code: 'Backspace' })
+assert.equal(state.leapAction.draft, 'rename', 'Backspace erases one character')
+fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.leapMode, 'browse', 'Esc drops the rename')
+assert.equal(state.leapAction, null, 'with nothing pending')
+assert.equal(calls.renamedSession.length, 0, 'and nothing was renamed')
+
+fireKey({ key: 'r', code: 'KeyR' })
+for (const character of 'second') fireKey({ key: character, code: `Key${character.toUpperCase()}` })
+fireKey({ key: 'Enter', code: 'Enter' })
+await settle()
+assert.deepEqual(
+  calls.renamedSession,
+  [{ id: 'b', title: 'second' }],
+  'Enter renames the session through its own reference',
+)
+
+// A workspace rename goes through the workspaces service, refuses a duplicate
+// name the way the app's own dialog does, and takes a space while typing.
+leapSelect(2)
+fireKey({ key: 'r', code: 'KeyR' })
+for (const character of 'other') fireKey({ key: character, code: `Key${character.toUpperCase()}` })
+fireKey({ key: 'Enter', code: 'Enter' })
+await settle()
+assert.equal(calls.renamedWorkspace.length, 0, 'a duplicate name is refused before the call')
+assert.match(state.lastAction, /already called “other”/)
+
+fireKey({ key: 'r', code: 'KeyR' })
+for (const character of 'new name') {
+  fireKey(
+    character === ' '
+      ? { key: ' ', code: 'Space' }
+      : { key: character, code: `Key${character.toUpperCase()}` },
+  )
+}
+assert.equal(state.leapAction.draft, 'new name', 'a space is a character while typing a name')
+fireKey({ key: 'Enter', code: 'Enter' })
+await settle()
+assert.deepEqual(calls.renamedWorkspace, [{ id: 'w1', title: 'new name' }], 'and Enter renames it')
+
+// A denied operation is reported instead of opening a question that cannot be
+// answered.
+serviceData.deny.push('session:a:workspace/archiveSession')
+leapSelect(0)
+fireKey({ key: 'a', code: 'KeyA' })
+assert.equal(state.leapMode, 'browse', 'a denied operation never opens a question')
+assert.match(state.lastAction, /not allowed here/)
+serviceData.deny.length = 0
+
+fireKey({ key: 'x', code: 'KeyX' })
+assert.equal(state.mode, 'normal', 'the leap closes again after the actions')
+
 // Every registered component renders without throwing, in hint mode so the
 // label layer actually draws instead of returning null.
 arm()
@@ -605,6 +816,64 @@ const pillRow = pillNodes.find((node) => node.props && node.props.style && node.
 assert.ok(pillRow, 'holding one row')
 assert.match(pillRow.props.style.background, /transparent/, 'over a translucent ground')
 assert.equal(leap.component({ useVimNavState: () => state }), null, 'and the leap card is closed here')
+
+// Every mode of the leap card draws, including the question the action keys add
+// and the name line a rename types into.
+const collectNodes = (node, out) => {
+  if (node === null || node === undefined || typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const child of node) collectNodes(child, out)
+    return out
+  }
+  out.push(node)
+  if (Array.isArray(node.children)) for (const child of node.children) collectNodes(child, out)
+  return out
+}
+const savedMode = state.mode
+state.mode = 'leap'
+const pendingDelete = {
+  kind: 'delete',
+  target: 'workspace',
+  id: 'w1',
+  label: 'workspace climate runs',
+  draft: '',
+  busy: false,
+}
+const modes = [
+  ['browse', null],
+  ['goto', null],
+  ['mark', null],
+  ['jump', null],
+  ['confirm', pendingDelete],
+  ['rename', { ...pendingDelete, kind: 'rename', target: 'session', label: 'session beta', draft: 'typed' }],
+]
+for (const [mode, action] of modes) {
+  state.leapMode = mode
+  state.leapAction = action
+  const tree = leap.component({ useVimNavState: () => state })
+  assert.equal(tree.props['data-vimnav-ui'], 'leap', `the leap card draws in ${mode} mode`)
+  const nodes = collectNodes(tree, [])
+  const heading = mode === 'confirm' ? 'CONFIRM' : mode === 'rename' ? 'RENAME' : null
+  if (heading !== null) {
+    assert.ok(
+      nodes.some((node) => Array.isArray(node.children) && node.children.includes(heading)),
+      `and names itself ${heading}`,
+    )
+  }
+  if (mode === 'browse') {
+    assert.ok(
+      nodes.some(
+        (node) =>
+          Array.isArray(node.children) &&
+          node.children.some((child) => typeof child === 'string' && child.includes('d delete a workspace')),
+      ),
+      'with the action keys on their own line',
+    )
+  }
+}
+state.leapMode = 'browse'
+state.leapAction = null
+state.mode = savedMode
 
 for (const entry of [hud, hints, help]) {
   const tree = entry.component({ useVimNavState: () => state })
