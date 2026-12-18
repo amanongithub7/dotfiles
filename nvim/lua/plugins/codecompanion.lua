@@ -108,17 +108,20 @@ return {
       "Davidyz/VectorCode", -- scan directory capabilities
       "lalitmee/codecompanion-spinners.nvim", -- ui spinners for different states
     },
-    -- The AI menu. `keys` double as the lazy-load trigger, so these maps work
-    -- on a cold start without pulling the plugin in at startup.
+    -- CodeCompanion owns <leader>ac inside the <leader>a (AI) menu, so each AI
+    -- plugin has exactly one sub-namespace: <leader>ad deepseek (dsh),
+    -- <leader>ao opencode, <leader>ac codecompanion. Nothing else may sit
+    -- directly under <leader>a. `keys` double as the lazy-load trigger, so
+    -- these maps work on a cold start without pulling the plugin in at startup.
     keys = {
-      { "<leader>aa", "<cmd>CodeCompanionActions<cr>", mode = { "n", "v" }, desc = "Actions" },
-      { "<leader>ac", "<cmd>CodeCompanionChat Toggle<cr>", mode = { "n", "v" }, desc = "Toggle Chat" },
-      { "<leader>an", "<cmd>CodeCompanionChat<cr>", mode = { "n", "v" }, desc = "New Chat" },
+      { "<leader>aca", "<cmd>CodeCompanionActions<cr>", mode = { "n", "v" }, desc = "Actions" },
+      { "<leader>acc", "<cmd>CodeCompanionChat Toggle<cr>", mode = { "n", "v" }, desc = "Toggle Chat" },
+      { "<leader>acn", "<cmd>CodeCompanionChat<cr>", mode = { "n", "v" }, desc = "New Chat" },
       -- `:` rather than <cmd> so visual mode gets the '<,'> range injected
-      { "<leader>ai", ":CodeCompanion<cr>", mode = { "n", "v" }, desc = "Inline Prompt" },
-      { "<leader>ad", "<cmd>CodeCompanionChat Add<cr>", mode = "v", desc = "Add Selection to Chat" },
+      { "<leader>aci", ":CodeCompanion<cr>", mode = { "n", "v" }, desc = "Inline Prompt" },
+      { "<leader>acs", "<cmd>CodeCompanionChat Add<cr>", mode = "v", desc = "Add Selection to Chat" },
       {
-        "<leader>am",
+        "<leader>acm",
         function()
           with_chat(function(chat)
             pickers().select_model(chat)
@@ -127,7 +130,7 @@ return {
         desc = "Select Model",
       },
       {
-        "<leader>aM",
+        "<leader>acM",
         function()
           with_chat(function(chat)
             pickers().callback(chat)
@@ -135,7 +138,7 @@ return {
         end,
         desc = "Select Adapter + Model",
       },
-      { "<leader>ar", "<cmd>CodeCompanionCodeReview<cr>", desc = "Code Review" },
+      { "<leader>acr", "<cmd>CodeCompanionCodeReview<cr>", desc = "Code Review" },
     },
     -- Show the adapter/provider and model each chat buffer is on, as a winbar
     -- on the window that displays it. `init` (not `config`) so the autocmd is

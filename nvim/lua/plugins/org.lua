@@ -1,0 +1,36 @@
+-- org.nvim: Emacs Org mode in Neovim. Pure Lua, no dependencies, and it reads
+-- and writes standard .org files, so the same file works in Emacs and in any
+-- iOS org app later.
+--
+-- Pinned to releases (`version = "*"`, as markdown.lua and yazi.lua do): the
+-- plugin has been public only since 2026-09-24 and ships releases weekly, so
+-- tracking `main` would move the config under you between sessions.
+return {
+  {
+    "xheisenbugx/org.nvim",
+    main = "org",
+    -- `lazy = false` so the keymaps exist before an .org file is ever opened,
+    -- the same reason dsh.lua loads at startup.
+    lazy = false,
+    version = "*",
+    opts = {
+      org_directory = "~/org",
+      -- Everything the agenda, the global TODO list and the kanban board read.
+      -- This one glob is the "global view across every project" this plugin was
+      -- chosen for: drop a <project>/tasks.org anywhere under ~/org and it
+      -- shows up in the agenda.
+      agenda_files = { "~/org/**/*.org" },
+      default_notes_file = "~/org/refile.org",
+      -- Kanban board of the agenda files: `:Org kanban`, or <leader>oVk.
+      -- `columns = {}` (the default) means one column per TODO keyword.
+      extensions = { kanban = {} },
+      -- `mappings.prefix` stays at its default <leader>o: opencode vacated the
+      -- namespace (lua/plugins/opencode.lua sets keymap_prefix = "<leader>ao"),
+      -- which is what the <leader>a reorganisation was for. Thus:
+      --   <leader>oa   agenda dispatcher (week/day, t all TODOs, m match, s search)
+      --   <leader>oc   capture
+      --   <leader>og   go to any heading in the agenda files
+      --   <leader>oVk  kanban board
+    },
+  },
+}

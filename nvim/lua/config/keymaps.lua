@@ -89,16 +89,9 @@ purge_maps = vim.schedule_wrap(function()
     "<leader>tT",
     "<leader>tl",
     "<leader>ts",
-    -- opencode session numbers (rarely needed)
-    "<leader>o1",
-    "<leader>o2",
-    "<leader>o3",
-    "<leader>o4",
-    "<leader>o5",
-    "<leader>o6",
-    "<leader>o7",
-    "<leader>o8",
-    "<leader>o9",
+    -- (opencode's old <leader>o1..<leader>o9 session tabs are gone: the plugin
+    -- now lives on keymap_prefix <leader>ao and disables those keys itself in
+    -- lua/plugins/opencode.lua, and <leader>o belongs to org.nvim.)
   }
   for _, lhs in ipairs(purge) do
     pcall(vim.keymap.del, "n", lhs)
@@ -301,13 +294,17 @@ vim.schedule(function()
   local wk = require("which-key")
   wk.add({
     { "<leader>a", group = "AI", icon = "󰚩" },
+    -- one sub-namespace per AI plugin, nothing else directly under <leader>a
+    { "<leader>ac", group = "codecompanion" },
+    { "<leader>ad", group = "deepseek" },
+    { "<leader>ao", group = "opencode", icon = { icon = "󱙺", color = "green" } },
+    { "<leader>aod", group = "diff", icon = "󰊢" },
     { "<leader>b", desc = "Buffers", icon = "󰈔" },
     { "<leader>m", group = "bookmarks", icon = "󰂺" },
-    { "<leader>o", group = "opencode", icon = { icon = "󱙺", color = "green" } },
+    { "<leader>o", group = "org", icon = "󰄱" },
     { "<leader>G", group = "GitHub", icon = "󰊤" },
     { "<leader>z", group = "Zotero", icon = vim.fn.nr2char(0xf02d) },
     { "<leader>t", group = "todo", icon = "󰄱" },
-    { "<leader>od", group = "diff", icon = "󰊢" },
     { "<leader>?", desc = "Buffer Local Keymaps", icon = "󰋗" },
     { "<leader>w", group = "windows", icon = "󰖲" },
     { "<leader>v", desc = "V-env Selector", icon = "" },

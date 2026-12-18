@@ -116,15 +116,16 @@ return {
     branch = "v2",
     lazy = true,
     cmd = { "Opencode" },
-    -- lazy stubs for the entry maps; the plugin's own keymaps replace them on load
+    -- lazy stubs for the entry maps; the plugin's own keymaps replace them on load.
+    -- Must match the post-rewrite names from `keymap_prefix` below.
     keys = {
-      { "<leader>og", desc = "Toggle Opencode" },
-      { "<leader>oi", desc = "Open Input Window" },
-      { "<leader>os", desc = "Session Management" },
-      { "<leader>op", desc = "Configure Provider" },
-      { "<leader>oz", desc = "Toggle Zoom" },
-      { "<leader>om", desc = "Toggle Agent Mode" },
-      { "<leader>or", desc = "Toggle Reasoning" },
+      { "<leader>aog", desc = "Toggle Opencode" },
+      { "<leader>aoi", desc = "Open Input Window" },
+      { "<leader>aos", desc = "Session Management" },
+      { "<leader>aop", desc = "Configure Provider" },
+      { "<leader>aoz", desc = "Toggle Zoom" },
+      { "<leader>aom", desc = "Toggle Agent Mode" },
+      { "<leader>aor", desc = "Toggle Reasoning" },
     },
     dependencies = {
       "nvim-lua/plenary.nvim",
@@ -247,6 +248,14 @@ return {
     opts = {
       preferred_picker = "snacks",
       default_mode = "plan",
+      -- Opencode moves to <leader>ao so the whole <leader>o namespace is free
+      -- for org.nvim (see lua/plugins/org.lua). config.update_keymap_prefix
+      -- rewrites every key in every category that starts with the default
+      -- prefix -- the plugin's defaults *and* the overrides below (including
+      -- the `false` disables) -- so the entries here stay spelled with
+      -- <leader>o on purpose: they are the plugin's default names, and the
+      -- prefix rewrite renames them all in one place.
+      keymap_prefix = "<leader>ao",
       keymap = {
         session_picker = {
           rename_session = { "r", mode = "n", desc = "Rename selected session" },
