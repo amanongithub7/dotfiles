@@ -199,6 +199,17 @@ export PYENV_ROOT="$HOME/.pyenv"
 export PATH="$PYENV_ROOT/bin:$PYENV_ROOT/shims:$PATH"
 
 # always enter a tmux session when a z shell is initialized
-if command -v tmux &> /dev/null && [ -z "$TMUX" ]; then
+#
+# The `-o interactive && -t 0` test is not decoration. `tmux new-session`
+# asks for a CLIENT, and a client cannot be drawn without a terminal; the
+# condition used to test only $TMUX, so any headless spawn of zsh (the DSH
+# harness, a git hook, a script running `zsh -i -c ...`) satisfied it and tmux
+# died with "open terminal failed: not a terminal" -- printed AFTER
+# powerlevel10k's instant prompt, which turned the noise into p10k's
+# "console output during zsh initialization" warning on every shell start.
+# `-o interactive` keeps a hand-run `zsh -i -c 'git status'` from attaching and
+# swallowing its own command; `-t 0` keeps terminal-less spawns quiet. Both are
+# true in Ghostty and over SSH, so normal shells still auto-attach.
+if command -v tmux &> /dev/null && [[ -o interactive && -t 0 && -z "$TMUX" ]]; then
   tmux new-session -A -s home
 fi
