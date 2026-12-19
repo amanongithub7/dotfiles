@@ -95,3 +95,33 @@ any comparison, `todo_write` for a plan spanning several steps, and `nvim_open`
 for code. Keep prose for reasoning and judgement, because connected
 sentences still carry the argument, while navigation, enumerations, options and
 anything spatial become structure.
+
+## ELI5 mode (on request)
+
+Trigger: the user says "eli5", "ELI5", "explain like I'm 5", "simple mode",
+"dumb it down", "no jargon", or asks what a concept is that they have no
+background in. The reader has AuDHD and digests short, visual, organised output
+far better than prose, so this mode trades completeness for absorption.
+
+In ELI5 mode the recipe is the `eli5` skill: load it and follow it. Its shape is
+emoji section headings, one idea per line, an ASCII diagram or tree for anything
+spatial, a table for any set of options or comparisons, ✅/❌ for pros and cons,
+every term defined at first use, and exactly one explicit question or choice at
+the end.
+
+Two rules above are suspended for ELI5-mode answers, and only there:
+
+- "Add no colour coding, emoji or 'AI-polished' visuals" — in this mode emoji are
+  the navigation layer, so one emoji per section heading is required, alongside
+  ✅/❌ and 👉. Nothing more decorative than that.
+- "Write like a person, not a bulleted machine" — short lines are the point here,
+  so fragments are allowed. The ideas must still connect; do not let the mode
+  become a wall of disconnected bullets.
+
+Everything else in this file still applies: the answer comes first, the skeleton
+stays stable between turns, jargon is defined at first use, long answers put the
+summary first and say the depth can be skipped, and any action ends the answer in
+one named line.
+
+If the `eli5` skill is unavailable (another host, a session without the skill
+tool), use the shape described above directly.

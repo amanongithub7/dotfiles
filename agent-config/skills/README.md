@@ -20,6 +20,7 @@ invisible in DSH.
 | `paper-figures` | cutting a figure, chart or table out of a paper PDF as a PNG (`scripts/zfig.py`) and reading it with ModLens, then writing it into the literature note |
 | `deep-research` | source-grounded desk research reported with provenance |
 | `find-docs` | current library/framework/SDK docs via the `ctx7` CLI |
+| `eli5` | on-request beginner explanations: emoji headings, one idea per line, ASCII diagrams, one closing choice |
 
 ## Vendored skills
 
