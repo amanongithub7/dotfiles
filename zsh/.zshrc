@@ -242,6 +242,34 @@ export PATH="$PYENV_ROOT/bin:$PYENV_ROOT/shims:$PATH"
 # `-o interactive` keeps a hand-run `zsh -i -c 'git status'` from attaching and
 # swallowing its own command; `-t 0` keeps terminal-less spawns quiet. Both are
 # true in Ghostty and over SSH, so normal shells still auto-attach.
-if command -v tmux &> /dev/null && [[ -o interactive && -t 0 && -z "$TMUX" ]]; then
+#
+# The socket dance below is what makes the guard survive its own restart. When a
+# tmux server dies without unlinking its socket, and on macOS it often does --
+# `tmux kill-server` followed by quitting the terminal leaves
+# /private/tmp/tmux-501/default behind -- the next `tmux new-session` finds a
+# socket file where a server should be. The client spends its one connection
+# attempt on that dead socket, the attempt fails, and tmux exits WITHOUT ever
+# starting a server, so no session appears and no error is printed either. That
+# is the failure this branch exists for: the guard fires, the prompt comes back,
+# and `home` simply never gets created. A live-but-hung server is the same shape
+# from the client's side, so every non-zero answer from the probe is treated as
+# a stale socket, removed, and then the session is started again. `timeout`
+# bounds the probe; without it a server that accepts the connection and then
+# says nothing would hang shell startup instead of failing.
+if [[ -o interactive && -t 0 && -z "$TMUX" ]] && (( $+commands[tmux] )); then
+  _dsh_sock="${TMPDIR:-/tmp}/tmux-$(id -u)/default"
+  if (( $+commands[timeout] )); then
+    timeout 2 tmux -S "$_dsh_sock" list-sessions >/dev/null 2>&1 && _dsh_server=0 || _dsh_server=$?
+  else
+    tmux -S "$_dsh_sock" list-sessions >/dev/null 2>&1 && _dsh_server=0 || _dsh_server=$?
+  fi
+  # 0 means a server answered: leave its socket alone. 1 is tmux refusing the
+  # connect, i.e. the file is a leftover. 124/125 are timeout's own exits and
+  # 143 is timeout's SIGTERM, and all three mean a server took the connection
+  # and then went quiet. Every non-zero case gets the stale file removed.
+  if (( _dsh_server != 0 )); then
+    rm -f "$_dsh_sock"
+  fi
+  unset _dsh_sock _dsh_server
   tmux new-session -A -s home
 fi
