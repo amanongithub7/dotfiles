@@ -139,6 +139,19 @@ bindkey -v
 # two vi keys.
 KEYTIMEOUT=1
 
+# Edit the command line in $EDITOR (nvim, set at the bottom of this file) when a
+# one-liner grows into a loop or a multi-line pipeline: the buffer is handed to
+# the editor and the saved text replaces the command line.
+#
+# zsh ships this as an autoload function but only binds it in the emacs keymap,
+# which this file no longer uses, so it has to be bound in both vi maps here.
+autoload -Uz edit-command-line
+# ^X^E in insert mode, matching the emacs binding zsh ships, so the muscle memory
+# survives the switch to vi mode.
+bindkey -M viins '^X^E' edit-command-line
+# `v` in command mode, the shorter route once Esc is already habit.
+bindkey -M vicmd 'v' edit-command-line
+
 # tmux-sessionizer keybind
 bindkey -s ^o "tmux-sessionizer\n"
 
