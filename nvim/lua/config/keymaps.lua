@@ -310,8 +310,7 @@ vim.schedule(function()
     { "<leader>oa", desc = "agenda dispatcher", icon = "󰃶" },
     { "<leader>oc", desc = "capture", icon = "󰷬" },
     { "<leader>og", desc = "go to heading", icon = "󱎸" },
-    { "<leader>oH", desc = "cheat sheet", icon = "󰘥" },
-    { "<leader>ok", desc = "keymap reference", icon = "󰥻" },
+    { "<leader>oh", desc = "Keymap Cheatsheet", icon = "󰥻" },
     { "<leader>ol", group = "links", icon = "󰌹" },
     { "<leader>ols", desc = "store link", icon = "󰲔" },
     { "<leader>ox", group = "clock & effort", icon = "󰅐" },
@@ -320,8 +319,9 @@ vim.schedule(function()
     { "<leader>oxq", desc = "cancel clock", icon = "󰭜" },
     { "<leader>oV", group = "views & boards", icon = "󰨝" },
     { "<leader>oVk", desc = "kanban board", icon = "󰔲" },
-    -- then the families that only exist inside org buffers
-    { "<leader>oh", group = "headings & subtrees", icon = "󱦜" },
+    -- then the families that only exist inside org buffers. `oh` itself is the
+    -- cheatsheet above, so which-key keeps that label; the plugin's heading
+    -- keys stay on oh<c>, oh<p>, oh<s> and so on.
     { "<leader>oi", group = "insert", icon = "󰜄" },
     { "<leader>on", group = "narrow", icon = "󰍉" },
     { "<leader>ob", group = "source blocks", icon = "󰅩" },
@@ -341,13 +341,13 @@ vim.schedule(function()
   require("zotero").setup()
 end)
 
--- The two org.nvim help entry points, both under <leader>o. `oh` was asked
--- for, but it is the plugin's heading/subtree group (ohc, ohp, ohs, ...), and
--- a leaf sharing a prefix with a group makes every those keys wait out
--- `timeoutlen` - so the cheat sheet sits on <leader>oH (`g?` in an org buffer
--- does the same). `ok` lists every org keymap from the manual.
-vim.keymap.set("n", "<leader>oH", "<cmd>Org help<cr>", { desc = "org: cheat sheet" })
-vim.keymap.set("n", "<leader>ok", "<cmd>help org-keymaps<cr>", { desc = "org: keymap reference" })
+-- The org cheatsheet, on <leader>oh as asked. The plugin keeps its
+-- heading/subtree keys on the same prefix (ohc, ohp, ohs, ...), so inside an
+-- org buffer `oh` waits out `timeoutlen` before the cheatsheet opens, while
+-- those children still resolve as soon as you type them. Outside an org buffer
+-- there are no children, so it fires immediately. `g?` inside an org buffer
+-- opens the same sheet; `:help org-keymaps` is the manual's full keymap list.
+vim.keymap.set("n", "<leader>oh", "<cmd>Org help<cr>", { desc = "Keymap Cheatsheet" })
 
 -- markdown-only headings/markdown-plus group
 vim.api.nvim_create_autocmd("FileType", {
