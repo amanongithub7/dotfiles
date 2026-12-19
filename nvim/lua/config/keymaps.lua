@@ -361,22 +361,56 @@ end)
 -- the manual's full keymap list.
 vim.keymap.set("n", "<leader>oH", "<cmd>Org help<cr>", { desc = "Keymap Cheatsheet" })
 
--- The org tutor, on <leader>ot as asked. Inside an org buffer the plugin already
--- uses `ot` for its "Set tags" action (config/mappings.lua sets `set_tags`
--- to `<prefix>t`), and a buffer-local map beats a global one, so the FileType
--- autocommand below takes the key back for the tutor in org buffers.
--- vim.schedule lands our map after the plugin's, whichever order the two
--- FileType handlers run in. Set tags keeps its Emacs alias `<C-c><C-q>`
--- (`:help org-emacs-keys`), and `:Org set_tags` calls it by name.
+-- Org-buffer extras: the tutor, and the AeroSpace-proof subtree moves.
+--
+-- The tutor keeps a global map as well as the org-buffer ones below, because it
+-- opens its own lesson buffer and is useful from anywhere. Inside an org buffer
+-- the plugin has taken `ot` for "Set tags" (config/mappings.lua sets
+-- `set_tags = "<prefix>t"`) and a buffer-local map beats a global one, so the
+-- FileType handler gives the key back; vim.schedule lands our map after the
+-- plugin's, whichever order the two handlers run in. Set tags keeps its Emacs
+-- alias `<C-c><C-q>` (`:help org-emacs-keys`) plus `:Org set_tags`.
 vim.keymap.set("n", "<leader>ot", "<cmd>Org tutor<cr>", { desc = "Tutor" })
+--
+-- AeroSpace owns alt-h/j/k/l (and every alt-<letter> workspace binding) at the
+-- OS level, so org.nvim's Emacs meta aliases never reach Neovim: the plugin
+-- binds the subtree moves on <M-k>/<M-j> and <M-Up>/<M-Down>
+-- (config/mappings.lua:64-71) and on <leader>oK/<leader>oJ
+-- (config/mappings.lua:79-80). The lower-case aliases below give the j/k habit
+-- inside the org namespace, where no other program can take them;
+-- `:Org move_subtree_down` and `:Org move_subtree_up` are the same actions by
+-- name, and `:Org meta_down` / `:Org meta_up` are the context-sensitive ones.
+--
+-- A FileType autocommand alone misses the first buffer: when Neovim starts with
+-- an org file as its argument (`nvim ~/org/tasks.org`) the FileType event fires
+-- before this file is loaded, so `ot` still read "Set tags" and neither
+-- `oj`/`ok` nor the tutor map existed (verified). The check after the
+-- autocommand covers exactly that buffer.
+local ORG_FTS = { "org", "orgagenda", "orgcolumns", "orgcustomize", "orgformulas", "orglog" }
+local function is_org_filetype(ft)
+  for _, v in ipairs(ORG_FTS) do
+    if v == ft then
+      return true
+    end
+  end
+  return false
+end
+local function map_org_extras(buf)
+  vim.keymap.set("n", "<leader>ot", "<cmd>Org tutor<cr>", { buffer = buf, desc = "Tutor" })
+  vim.keymap.set("n", "<leader>oj", "<cmd>Org move_subtree_down<cr>", { buffer = buf, desc = "Move Subtree Down" })
+  vim.keymap.set("n", "<leader>ok", "<cmd>Org move_subtree_up<cr>", { buffer = buf, desc = "Move Subtree Up" })
+end
 vim.api.nvim_create_autocmd("FileType", {
-  pattern = { "org", "orgagenda", "orgcolumns", "orgcustomize", "orgformulas", "orglog" },
+  pattern = ORG_FTS,
   callback = function(args)
     vim.schedule(function()
-      vim.keymap.set("n", "<leader>ot", "<cmd>Org tutor<cr>", { buffer = args.buf, desc = "Tutor" })
+      map_org_extras(args.buf)
     end)
   end,
 })
+if is_org_filetype(vim.bo.filetype) then
+  map_org_extras(0)
+end
 
 -- markdown-only headings/markdown-plus group
 vim.api.nvim_create_autocmd("FileType", {
