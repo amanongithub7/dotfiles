@@ -320,7 +320,7 @@ vim.schedule(function()
     { "<leader>oa", desc = "Agenda Dispatcher", icon = "󰃶" },
     { "<leader>oc", desc = "Capture", icon = "󰷬" },
     { "<leader>og", desc = "Go to Heading", icon = "󱎸" },
-    { "<leader>oh", desc = "Keymap Cheatsheet", icon = "󰥻" },
+    { "<leader>oH", desc = "Keymap Cheatsheet", icon = "󰥻" },
     { "<leader>ol", group = "links", icon = "󰌹" },
     { "<leader>ols", desc = "Store Link", icon = "󰲔" },
     { "<leader>ot", desc = "Tutor", icon = "󰑴" },
@@ -352,13 +352,14 @@ vim.schedule(function()
   require("zotero").setup()
 end)
 
--- The org cheatsheet, on <leader>oh as asked. The plugin keeps its
--- heading/subtree keys on the same prefix (ohc, ohp, ohs, ...), so inside an
--- org buffer `oh` waits out `timeoutlen` before the cheatsheet opens, while
--- those children still resolve as soon as you type them. Outside an org buffer
--- there are no children, so it fires immediately. `g?` inside an org buffer
--- opens the same sheet; `:help org-keymaps` is the manual's full keymap list.
-vim.keymap.set("n", "<leader>oh", "<cmd>Org help<cr>", { desc = "Keymap Cheatsheet" })
+-- The org cheatsheet, on <leader>oH as asked. Lower-case `oh` cannot carry it:
+-- inside an org buffer that prefix belongs to the plugin's heading/subtree keys
+-- (ohc, ohp, ohs, ...), so the cheatsheet would sit out `timeoutlen` and race
+-- the group it is meant to describe. The capital H keeps it clear of the
+-- plugin's namespace and therefore fires at once, in an org buffer and outside
+-- one. `g?` inside an org buffer opens the same sheet; `:help org-keymaps` is
+-- the manual's full keymap list.
+vim.keymap.set("n", "<leader>oH", "<cmd>Org help<cr>", { desc = "Keymap Cheatsheet" })
 
 -- The org tutor, on <leader>ot as asked. Inside an org buffer the plugin already
 -- uses `ot` for its "Set tags" action (config/mappings.lua sets `set_tags`
