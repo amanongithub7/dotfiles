@@ -2,13 +2,13 @@ return {
   {
     "nvim-mini/mini.surround",
     keys = {
-      { "gsa", desc = "Add surrounding" },
-      { "gsd", desc = "Delete surrounding" },
-      { "gsf", desc = "Find right surrounding" },
-      { "gsF", desc = "Find left surrounding" },
-      { "gsh", desc = "Highlight surrounding" },
-      { "gsr", desc = "Replace surrounding" },
-      { "gsn", desc = "Update n lines" },
+      { "gsa", desc = "Add Surrounding" },
+      { "gsd", desc = "Delete Surrounding" },
+      { "gsf", desc = "Find Right Surrounding" },
+      { "gsF", desc = "Find Left Surrounding" },
+      { "gsh", desc = "Highlight Surrounding" },
+      { "gsr", desc = "Replace Surrounding" },
+      { "gsn", desc = "Update n Lines" },
     },
     opts = {
       mappings = {

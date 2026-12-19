@@ -41,7 +41,7 @@ function M.open()
   end
   -- q and <Esc> to close, and <localleader>h again to toggle
   for _, key in ipairs({ "q", "<Esc>", "<localleader>h" }) do
-    vim.keymap.set("n", key, close, { buffer = buf, nowait = true, desc = "Close notebook guide" })
+    vim.keymap.set("n", key, close, { buffer = buf, nowait = true, desc = "Close Notebook Guide" })
   end
 end
 

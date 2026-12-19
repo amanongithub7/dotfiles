@@ -693,14 +693,14 @@ function M.pick(opts)
   -- What <CR> does depends on why the picker was opened, so say so, both in the
   -- footer and in each binding's desc (which is also what `?` shows).
   local enter = ({
-    pdf = "open PDF",
-    note = "open/create note",
-    insert = "insert citation",
-  })[opts.action or "both"] or "PDF + note"
+    pdf = "Open PDF",
+    note = "Open/Create Note",
+    insert = "Insert Citation",
+  })[opts.action or "both"] or "PDF + Note"
   local key_desc = {
     p = "Open PDF",
-    n = "Open/create note",
-    c = "Insert citation",
+    n = "Open/Create Note",
+    c = "Insert Citation",
   }
   local footer = {}
   for _, chunk in ipairs({
@@ -1012,8 +1012,8 @@ function M.guide()
       vim.api.nvim_win_close(win, true)
     end
   end
-  vim.keymap.set("n", "q", close, { buffer = buf, nowait = true, desc = "Close guide" })
-  vim.keymap.set("n", "<Esc>", close, { buffer = buf, nowait = true, desc = "Close guide" })
+  vim.keymap.set("n", "q", close, { buffer = buf, nowait = true, desc = "Close Guide" })
+  vim.keymap.set("n", "<Esc>", close, { buffer = buf, nowait = true, desc = "Close Guide" })
 
   return win, buf
 end
@@ -1346,11 +1346,11 @@ end
 function M.setup()
   vim.api.nvim_create_user_command("ZoteroNote", function(a)
     M.create_note(a.args ~= "" and a.args or nil)
-  end, { nargs = "?", desc = "Create/refresh a Zotero literature note" })
+  end, { nargs = "?", desc = "Create/Refresh a Zotero Literature Note" })
 
   vim.api.nvim_create_user_command("ZoteroAsk", function(a)
     M.ask_opencode(a.args ~= "" and a.args or nil)
-  end, { nargs = "?", desc = "Ask opencode's paper agent about this paper (new tmux window)" })
+  end, { nargs = "?", desc = "Ask opencode's Paper Agent About This Paper (New Tmux Window)" })
 
   local grp = vim.api.nvim_create_augroup("ZoteroNotes", { clear = true })
   vim.api.nvim_create_autocmd({ "BufWritePost", "FocusGained" }, {

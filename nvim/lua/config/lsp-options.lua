@@ -8,26 +8,26 @@ vim.api.nvim_create_autocmd("LspAttach", {
     -- See `:help vim.lsp.*` for documentation on any of the below functions
     local opts = { buffer = ev.buf, silent = true }
 
-    opts.desc = "See available code actions"
+    opts.desc = "See Available Code Actions"
     keymap.set({ "n", "v" }, "<leader>ca", vim.lsp.buf.code_action, opts) -- see available code actions, in visual mode will apply to selection
 
-    opts.desc = "Show line diagnostics"
+    opts.desc = "Show Line Diagnostics"
     keymap.set("n", "<leader>d", vim.diagnostic.open_float, opts) -- show diagnostics for line
 
-    opts.desc = "Go to previous diagnostic"
+    opts.desc = "Go to Previous Diagnostic"
     keymap.set("n", "[d", function()
       vim.diagnostic.jump({ count = -1, float = true })
     end, opts) -- jump to previous diagnostic in buffer
     --
-    opts.desc = "Go to next diagnostic"
+    opts.desc = "Go to Next Diagnostic"
     keymap.set("n", "]d", function()
       vim.diagnostic.jump({ count = 1, float = true })
     end, opts) -- jump to next diagnostic in buffer
 
-    opts.desc = "Show documentation for what is under cursor"
+    opts.desc = "Show Documentation for What Is Under Cursor"
     keymap.set("n", "K", vim.lsp.buf.hover, opts) -- show documentation for what is under cursor
 
-    opts.desc = "Smart rename"
+    opts.desc = "Smart Rename"
     keymap.set("n", "<leader>rn", vim.lsp.buf.rename, opts) -- smart rename
 
     opts.desc = "Restart LSP"

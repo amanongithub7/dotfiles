@@ -190,7 +190,7 @@ end
 function M.map()
   vim.keymap.set("n", "<CR>", function()
     return M.follow()
-  end, { expr = true, buffer = true, desc = "Follow markdown link under cursor" })
+  end, { expr = true, buffer = true, desc = "Follow Markdown Link Under Cursor" })
 end
 
 return M

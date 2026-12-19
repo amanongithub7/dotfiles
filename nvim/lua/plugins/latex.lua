@@ -60,7 +60,7 @@ local function open_latex_guide()
     end
   end
   for _, key in ipairs({ "q", "<Esc>", "<localleader>h" }) do
-    vim.keymap.set("n", key, close, { buffer = buf, nowait = true, desc = "Close LaTeX guide" })
+    vim.keymap.set("n", key, close, { buffer = buf, nowait = true, desc = "Close LaTeX Guide" })
   end
 end
 
@@ -113,13 +113,13 @@ return {
       end
       vim.fn.writefile(report_template, path)
       vim.cmd.edit(vim.fn.fnameescape(path))
-    end, { nargs = "?", complete = "dir", desc = "Create a one-page LaTeX report" })
+    end, { nargs = "?", complete = "dir", desc = "Create a One-Page LaTeX Report" })
 
     -- \h: show the LaTeX guide in a floating window
     vim.api.nvim_create_autocmd("FileType", {
       pattern = "tex",
       callback = function()
-        vim.keymap.set("n", "<localleader>h", open_latex_guide, { buffer = true, desc = "LaTeX guide" })
+        vim.keymap.set("n", "<localleader>h", open_latex_guide, { buffer = true, desc = "LaTeX Guide" })
       end,
     })
   end,

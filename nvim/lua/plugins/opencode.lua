@@ -258,18 +258,18 @@ return {
       keymap_prefix = "<leader>ao",
       keymap = {
         session_picker = {
-          rename_session = { "r", mode = "n", desc = "Rename selected session" },
-          delete_session = { "x", mode = "n", desc = "Delete selected sessions" },
-          new_session = { "n", mode = "n", desc = "Create a new session" },
-          open_in_tab = { "t", mode = "n", desc = "Open in new panel tab" },
-          fork_session = { "f", mode = "n", desc = "Fork selected session" },
-          toggle_scope = { "s", mode = "n", desc = "Toggle project/global scope" },
+          rename_session = { "r", mode = "n", desc = "Rename Selected Session" },
+          delete_session = { "x", mode = "n", desc = "Delete Selected Sessions" },
+          new_session = { "n", mode = "n", desc = "Create a New Session" },
+          open_in_tab = { "t", mode = "n", desc = "Open in New Panel Tab" },
+          fork_session = { "f", mode = "n", desc = "Fork Selected Session" },
+          toggle_scope = { "s", mode = "n", desc = "Toggle Project/Global Scope" },
         },
         session_tab_picker = {
-          close_tab = { "x", mode = "n", desc = "Close selected panel tab" },
+          close_tab = { "x", mode = "n", desc = "Close Selected Panel Tab" },
         },
         history_picker = {
-          delete_entry = { "x", mode = "n", desc = "Delete selected history entries" },
+          delete_entry = { "x", mode = "n", desc = "Delete Selected History Entries" },
         },
         editor = {
           ["<leader>og"] = { "toggle", desc = "Toggle Opencode" },

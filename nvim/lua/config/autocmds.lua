@@ -153,14 +153,14 @@ vim.api.nvim_create_user_command("NewNotebook", function(opts)
 end, {
   nargs = 1,
   complete = "file",
-  desc = "Create a new ipynb notebook",
+  desc = "Create a New ipynb Notebook",
 })
 
 -- The guide to this setup (also on <localleader>h in notebook buffers, where
 -- it is the same key as the LaTeX guide in .tex buffers).
 vim.api.nvim_create_user_command("NotebookGuide", function()
   require("config.notebook-guide").open()
-end, { desc = "Open the notebook setup guide" })
+end, { desc = "Open the Notebook Setup Guide" })
 
 -- Helper function to open files with external viewer
 local function open_with_external_viewer(file_path, viewer_cmd)

@@ -375,7 +375,7 @@ return {
       function()
         Snacks.picker.grep_word()
       end,
-      desc = "Visual selection or word",
+      desc = "Visual Selection or Word",
       mode = { "n", "x" },
     },
     -- search
@@ -629,14 +629,14 @@ return {
       function()
         Snacks.terminal(nil, { count = 2, win = { position = "float" } })
       end,
-      desc = "Terminal (float)",
+      desc = "Terminal (Float)",
     },
     {
       "<leader>TT",
       function()
         Snacks.terminal(nil, { cwd = LazyVim.root(), count = 3, win = { position = "float" } })
       end,
-      desc = "Terminal (float, project root)",
+      desc = "Terminal (Float, Project Root)",
     },
     {
       "]]",

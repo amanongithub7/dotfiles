@@ -10,11 +10,11 @@ return {
       "TmuxNavigatorProcessList",
     },
     keys = {
-      { "<c-h>", "<cmd>TmuxNavigateLeft<cr>", desc = "Navigate left" },
-      { "<c-j>", "<cmd>TmuxNavigateDown<cr>", desc = "Navigate down" },
-      { "<c-k>", "<cmd>TmuxNavigateUp<cr>", desc = "Navigate up" },
-      { "<c-l>", "<cmd>TmuxNavigateRight<cr>", desc = "Navigate right" },
-      { "<c-\\>", "<cmd>TmuxNavigatePrevious<cr>", desc = "Navigate previous" },
+      { "<c-h>", "<cmd>TmuxNavigateLeft<cr>", desc = "Navigate Left" },
+      { "<c-j>", "<cmd>TmuxNavigateDown<cr>", desc = "Navigate Down" },
+      { "<c-k>", "<cmd>TmuxNavigateUp<cr>", desc = "Navigate Up" },
+      { "<c-l>", "<cmd>TmuxNavigateRight<cr>", desc = "Navigate Right" },
+      { "<c-\\>", "<cmd>TmuxNavigatePrevious<cr>", desc = "Navigate Previous" },
     },
   },
   { -- for vim-like navigation between herdr and vim panes

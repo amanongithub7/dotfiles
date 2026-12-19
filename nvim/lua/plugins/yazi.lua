@@ -11,7 +11,7 @@ return {
       "<leader>sy",
       mode = { "n", "v" },
       "<cmd>Yazi<cr>",
-      desc = "Open yazi at the current file",
+      desc = "Open Yazi at the Current File",
     },
   },
   opts = {

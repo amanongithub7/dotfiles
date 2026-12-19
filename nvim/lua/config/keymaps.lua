@@ -19,7 +19,9 @@ purge_maps = vim.schedule_wrap(function()
     "<leader>|", -- splits moved into <leader>w group
     "<leader>t", -- LazyVim's empty +test marker (group relabelled "todo" below)
     "<leader>bb",
-    "<leader>bd",
+    -- <leader>bd is deliberately NOT purged: lua/plugins/snacks.lua re-declares
+    -- it as "Delete Buffer", and deleting it here killed that map two seconds
+    -- after startup (same reasoning as <leader>td above).
     "<leader>bD",
     "<leader>bi", -- buffer menu -> <leader>b picker
     "<leader>bj",
@@ -148,16 +150,16 @@ end, { desc = "Yank History" })
 -- GitHub (moved out of <leader>g into <leader>G); GB lives in snacks.lua
 vim.keymap.set("n", "<leader>Gi", function()
   Snacks.picker.gh_issue()
-end, { desc = "Issues (open)" })
+end, { desc = "Issues (Open)" })
 vim.keymap.set("n", "<leader>GI", function()
   Snacks.picker.gh_issue({ state = "all" })
-end, { desc = "Issues (all)" })
+end, { desc = "Issues (All)" })
 vim.keymap.set("n", "<leader>Gp", function()
   Snacks.picker.gh_pr()
-end, { desc = "Pull Requests (open)" })
+end, { desc = "Pull Requests (Open)" })
 vim.keymap.set("n", "<leader>GP", function()
   Snacks.picker.gh_pr({ state = "all" })
-end, { desc = "Pull Requests (all)" })
+end, { desc = "Pull Requests (All)" })
 
 -- Zotero (<leader>z) — see opencode/guides/zotero.md
 -- Global: the Literature Menu (picker) + citation insert + reload. Everything
@@ -300,6 +302,14 @@ vim.schedule(function()
     { "<leader>ad", group = "deepseek", icon = "󱢴" },
     { "<leader>ao", group = "opencode", icon = { icon = "󰆍", color = "green" } },
     { "<leader>aod", group = "diff", icon = "󰊢" },
+    -- dsh.nvim ships its own labels ("dsh: toggle dsh-TUI"); they are renamed
+    -- here. The strings live in lazy.nvim/dsh.nvim/lua/dsh/init.lua:54,78-82.
+    { "<leader>ada", desc = "Focus/Hide DSH TUI" },
+    { "<leader>adc", desc = "Toggle DSH TUI" },
+    { "<leader>adf", desc = "Add File to DSH TUI" },
+    { "<leader>adr", desc = "Resume DSH TUI Session" },
+    { "<leader>ads", desc = "Add Selection to DSH TUI" },
+    { "<leader>adt", desc = "Add File Under Cursor to DSH TUI" },
     { "<leader>b", desc = "buffers", icon = "󰈔" },
     { "<leader>m", group = "bookmarks", icon = "󰂺" },
     { "<leader>o", group = "org", icon = "󱇗" },
