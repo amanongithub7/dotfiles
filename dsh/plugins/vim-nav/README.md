@@ -20,16 +20,26 @@ the only passive indicator and it is absent until the chord arrives.
 | --- | --- |
 | `Ctrl+Space` | arm or disarm the layer |
 | `j` / `k` | move the row cursor down / up in a column, or scroll the conversation one line down / up while the region is the session |
+| `Ctrl+j` | bring the keys back down to the input box — in normal mode, so the caret stays hidden |
+| `Ctrl+k` | move the keys up from the input box to the messages above it |
 | `Enter`, `o` | open the row under the cursor: a workspace or sub-workspace folds in place and the layer stays armed on it, anything else opens and the layer leaves |
 | `Space` | open the leap, the translucent index of every row, starting on the session you are in |
-| `i` | hand the keyboard to the message composer so you can type; `Esc` takes it back without leaving the layer |
+| `i` | in a session, start typing in the composer; in the sidebar, make a new session in the workspace of the selected row |
 | `g g` | scroll the transcript to the newest turn |
 | `G` | jump to the oldest turn |
 | `d` / `u` or `Ctrl+d` / `Ctrl+u` | half-page down / up in the transcript |
 | `h` / `H` or `Ctrl+h`, `l` / `L` or `Ctrl+l` | move focus to the left or right column, closing the leap first if it is open; this is also how the keys leave the conversation |
 | `f` | open hint mode: every visible target gets a label, type its label to go there and leave the layer |
 | `?` | show the key list |
-| `Esc` | release the composer if it has focus; otherwise leave hint, help or leap mode, and from normal mode disarm the layer |
+| `Esc` | one step back down the ladder: insert to normal, normal to off, and out of hint, help or leap first |
+
+Normal mode keeps the composer focused and hides its caret, so the box still
+receives the caret back instantly when you press `i`, but nothing looks like a
+place to type in the meantime. The mode is drawn twice: a ring marks the half of
+the session that has the keys — solid on the input box, dashed on the messages —
+and a `NORMAL`/`INSERT` pill sits in the row under the composer beside the token
+and cost readouts. A click into any text field puts the layer back in insert
+mode, because a click is a request to type.
 
 Hint labels are assigned in home-row order — `s`, `d`, `f`, `g`, `h`, `j`,
 `k`, `l`, `a`, … — and the alphabet continues with two-letter labels once the
@@ -44,36 +54,36 @@ bundle paints it from a `<style>` rule it inserts into the document head, so the
 selected row carries an outline in the theme's brand colour while the transcript
 scrolls under it.
 
-While the layer is armed its mapped keys stay its own even with focus inside a
-text field or a contenteditable region, so `j`/`k` move the cursor rather than
-typing those letters into the field. The way to write a message is `i`, which
-hands the keyboard to the composer on purpose: from that moment the layer maps
-nothing, so a typed `j` is the letter j and `Ctrl+u` stays the text field's own
-editing key.
+While the layer is armed its mapped keys stay its own, so `j`/`k` move the cursor
+or scroll rather than typing those letters into a field. That is the whole point
+of normal mode: the composer keeps the focus so `i` is instant, but its caret is
+hidden, so nothing on screen offers a place to type while J and K mean navigation.
 
-`Esc` gives the composer back, and it does so whether or not `i` made the
-handover, because the layer asks whether the focused element *is* the composer
-rather than whether it handed the field over earlier. A click into the field is
-therefore not a trap. The field goes first and the layer second, one `Esc` each,
-which keeps the key honest in both states: release the caret, then leave. After
-the release, `j`/`k` read the conversation a line at a time instead of walking the
-sidebar, and they keep doing so even if the application puts the caret back where
-it was, because the region rather than the live focus decides what the keys mean.
-The pill says which state it is in, `composer · Esc gives the keys back` while the
-handover is live, `field has focus · Esc releases it` when the field is merely
-focused, and `session · j/k scroll · i to type` once the keys are on the
-conversation, so the same two keys never change meaning without saying so.
+The two modes are stated in the pill and drawn in the window, because a hidden
+caret alone would be ambiguous. `NORMAL` and `INSERT` ride the row under the
+composer beside the token and cost readouts, and a ring marks the half of the
+session that has the keys: solid on the input box, dashed on the messages, drawn
+on the scrollport rather than on a turn because a turn is replaced with every
+streamed token. The pill says which state it is in — `input box · normal · i to
+type · C-k to the messages`, `messages · j/k scroll · C-j to the input box · i to
+type`, or `insert · Esc returns to normal` — so the same two keys never change
+meaning without saying so.
 
-If the field will not let go, the pill says `the field took the keys back — click
-away, then Esc` rather than pretending the release worked, so a refusal in a real
-window is readable instead of silent.
+`Esc` walks the ladder one step per press: from insert it returns to normal mode
+with the box still focused and the caret hidden, and from normal it leaves the
+layer. Nothing is blurred on that first step, because a blur can commit or disturb
+a draft. A click into any text field at all goes back to insert mode, because a
+click is a request to type; the layer's own focus calls are kept quiet so that
+`Ctrl+j`, which focuses the composer on purpose, cannot turn itself into insert
+mode.
 
-A dialog's own input is left alone: `releaseableField` refuses anything inside
-`role="dialog"`, `role="alertdialog"` or `[data-modal]`, because a modal owns its
-own `Esc` and the layer only ever stands in front of the composer.
+A dialog's own input is left alone: the mode the layer reports for a focused
+element is only ever about the composer, and `Ctrl+h`/`Ctrl+l` are how the keys
+reach the sidebars whatever the dialog has.
 
-`f` still refuses to open hint mode while a text field has focus, so the label
-letters can never be typed into the field by accident.
+`f` opens hint mode from normal mode even with the composer focused, which it could
+not while "the composer has focus" was the only thing the layer knew: normal mode
+swallows typed letters, so a label letter can no longer land in the field.
 
 ## Columns, the region, and what `j`/`k` mean there
 
@@ -89,7 +99,12 @@ the composer included, or with a conversation on screen and the focus nowhere in
 particular, puts the keys on the session. That order matters, because the common
 case — the app focuses the composer by itself — has to scroll the conversation
 rather than silently park the cursor on a sidebar row. `h` and `Ctrl+h` are the
-one-key way back to the list, and the pill names whichever region won.
+one-key way back to the list, and the pill names whichever region won. Coming back
+from a session they land on the row of the session that is open, so the list picks
+up where you are instead of at the top of it, and `j`/`k` walk sessions and
+workspaces from there. The one case that is not normal mode is a text field that
+is not the composer: arming with a dialog input focused goes straight to insert
+mode, because taking the keys there would eat what the dialog is for.
 
 `j`/`k` walk the row cursor while the region is a column. Once the region is the
 session they scroll the transcript by 48 pixels a press, with no smooth
@@ -109,7 +124,22 @@ whole set is the `Cmd` family: `Cmd+B`, `Cmd+Alt+B`, `Cmd+Shift+B`, `Cmd+T`,
 client package registers a bare `Ctrl` chord at all, so `Ctrl+H`, `Ctrl+L`,
 `Ctrl+U` and `Ctrl+D` are free. `Ctrl+H` and `Ctrl+L` reach the layer at all
 because the handler tests for them before the guard that hands modified keys back
-to the app.
+to the app. `Ctrl+J` and `Ctrl+K` are the same family and are bound the same way:
+they exist because a region is a layer concept rather than a DOM one, and moving
+real focus between the composer and the scroller is what keeps the application's
+own idea of the caret in step with the marker this plugin draws. `Ctrl+K` blurs
+the composer on the way up, and `Ctrl+J` focuses it on the way down without
+turning on insert mode — that is the whole difference between it and `i`.
+
+Inside a session, `i` and `Esc` are the two ends of a ladder. `i` gives the caret
+to the composer and switches to insert mode, where the layer maps nothing but
+`Esc`; the first `Esc` returns to normal mode with the box still focused and the
+caret hidden, and the second leaves the layer. Nothing is blurred on the way down
+the ladder, because blurring can commit or disturb a draft, so the caret is hidden
+instead — inline and with priority, since the application's own rule for the
+composer is more specific than any selector this bundle could ship. Hint mode and
+the leap are reachable in normal mode even with the composer focused, which they
+were not while "the composer has focus" was the only thing the layer knew.
 
 Finding the columns is easier on one side than on the other. The right column
 ships a stable marker, `data-rightbar-col`, on `css.rightbarCol` in
@@ -255,7 +285,9 @@ report copied out of the diagnostics card:
 The last two rows are the ones that matter. Because raw keystrokes reach the page
 un-suppressed and a capture listener can stop them, a navigation layer does not
 need `ctx.shortcuts` at all: it can own a modal key state, intercept bare
-letters before the composer sees them, and release everything on `Esc`.
+letters before the composer sees them, and hand the letters back by switching to
+insert mode — one key per `Esc`, and never by giving up the focus it needs for
+`i` to be instant.
 
 Two readings were settled by checking the app's own behaviour rather than the
 card. Pressing Enter in the composer still sends the message, so the service's
@@ -353,13 +385,14 @@ rather than as a rule.
   armed pill, help panel.
 - `client-smoke.mjs` — headless test of the browser half: a minimal DOM, window
   and React, then the key handler driven directly. `node client-smoke.mjs` in
-  this directory checks the module id, the injection list, the four slot
+  this directory checks the module id, the injection list, the six slot
   registrations, the entry chord, the row cursor, workspace folding in place,
-  hint labels, the leap with its filter, marks and history, the text-field
-  pass-through, `Esc` and the transcript scroll, the column chords and their
-  regions, the composer handover with `i` and `Esc`, the region following the user
-  into a conversation, `Esc` releasing a composer that was only clicked into and
-  leaving the layer for the press after, one-line transcript
+  hint labels, the leap with its filter, marks and history, mapped keys winning
+  over a focused text field, `Esc` and the transcript scroll, the column chords and
+  their regions, normal and insert modes with the caret hidden and the badge drawn,
+  `Ctrl+j`/`Ctrl+k` between the input box and the messages, `i` making a session in
+  the sidebar, the region following the user into a conversation, `Esc` stepping
+  insert to normal to off, one-line transcript
   scrolling in the session, arming on the session the app marks open, the leap's
   delete, archive and rename keys against fake services that record what they
   were handed, and it renders each component once in every mode the leap card
@@ -407,10 +440,12 @@ reports — `Esc` did not release a focused composer, and `j`/`k` did not scroll
 and both are explained by the same gate rather than by a DOM guess: the release
 was wired only to the handover `i` performs, and the region reached the session
 only through `i` or `Ctrl+l`, so an armed layer with the caret in the composer had
-neither. Release-on-focus and the region default above are the fix, and neither
-has been seen in the live window yet, because the smoke test drives the key
-handler against a fake DOM rather than the application, so the next live session
-is the confirmation.
+neither. That fix shipped, and the modes below are what replaced it on the same
+day, in the same shape: the caret is hidden rather than blurred, the region is
+named by a marker and a badge, and `Ctrl+j`/`Ctrl+k` are the two keys that move
+real focus between the input box and the messages. Neither has been seen in the
+live window yet, because the smoke test drives the key handler against a fake DOM
+rather than the application, so the next live session is the confirmation.
 
 The region model rests on DOM signals read from the shipped sources: the
 conversation column's own `data-conversation-session`, `data-conversation-content`
@@ -427,12 +462,13 @@ collapsed.
 
 Whether the composer accepts a programmatic focus from a plugin has not been seen
 live. The application focuses that same element imperatively from its own input
-facade, so the call should land, but the handover is the first thing worth
-checking on a real window: if `i` reports `the composer refused focus`, the
-element wants a real click before it will take keys. Its sibling unknown is the
-release, because a `blur()` from a plugin is read back on the same tick: if the
-application re-focuses the caret, the pill says `the field took the keys back —
-click away, then Esc` rather than reporting a release that did not happen.
+facade, so the call should land, but the focus calls are the first thing worth
+checking on a real window: `i` and `Ctrl+j` both report honestly when they fail,
+`the composer refused focus` or `the messages refused the keys`, rather than
+claiming a move that did not happen. The sibling unknown is the hidden caret,
+because the application's own caret colour is set inline on the composer: the
+layer sets `caret-color: transparent` with `!important` and marks the element as
+well, so one of the two should hold, but only a live window shows which.
 
 The delete, archive and rename keys talk to the app's services through
 `ctx.get`, which is a guess about how a client plugin may reach a service at

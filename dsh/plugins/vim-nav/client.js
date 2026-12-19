@@ -54,7 +54,10 @@ window.__ModuleLoader__.load({
 
     const state = {
       armed: false,
-      mode: 'normal', // 'normal' | 'hint' | 'help' | 'leap'
+      // The key mode. `normal` maps keys and keeps the composer focused with the
+      // caret hidden, `insert` hands every key to that field, and `hint`, `help`
+      // and `leap` are screens drawn over normal until they back out.
+      mode: 'normal', // 'normal' | 'insert' | 'hint' | 'help' | 'leap'
       ready: false,
       sequence: '',
       rows: [],
@@ -85,10 +88,11 @@ window.__ModuleLoader__.load({
       // conversation in the middle. It decides what `j`/`k` mean, because the
       // same two keys walk a list in a column and read the session in a session.
       region: 'left', // 'left' | 'session' | 'right'
-      // True while `i` has handed the keyboard to the composer. The layer maps
-      // nothing then, so a typed `j` is the letter j and `Esc` takes the keys
-      // back.
-      typing: false,
+      // Which half of the session holds the keys: the composer at the bottom, or
+      // the messages above it. `j`/`k` scroll either way, so this is what the
+      // focus marker and the bottom-bar mode label read, and what `C-k`/`C-j`
+      // and `i` move.
+      focus: 'composer', // 'composer' | 'transcript'
     }
 
     function subscribe(listener) {
@@ -551,6 +555,70 @@ window.__ModuleLoader__.load({
       activate(element)
     }
 
+    /**
+     * The workspace a sidebar row sits in. The tree nests sessions under the
+     * workspace that owns them, so the row's own key names it when the cursor is
+     * on a workspace, and the nearest ancestor carrying a workspace key names it
+     * when the cursor is on a session. A tree that renders flat answers null, and
+     * the caller then lets the app inherit the current or most recent workspace.
+     */
+    function workspaceIdOfRow(row) {
+      if (row === null || row === undefined) return null
+      const PREFIX = 'workspace:'
+      const fromKey = (key) =>
+        typeof key === 'string' && key.slice(0, PREFIX.length) === PREFIX ? key.slice(PREFIX.length) : null
+      if (rowKindOf(row) === 'workspace') return fromKey(rowKeyOf(row))
+      let node = row.parentElement || null
+      while (node !== null && node !== undefined) {
+        if (typeof node.matches === 'function' && node.matches('[data-row-key]') && rowKindOf(node) === 'workspace') {
+          const id = fromKey(rowKeyOf(node))
+          if (id !== null) return id
+        }
+        node = node.parentElement || null
+      }
+      return null
+    }
+
+    /**
+     * `i` in the sidebar: a new session in the workspace the cursor is standing
+     * in. The application's own `uiWorkspace.startSession` is preferred over
+     * `sessions.create`, because it is the path the app's own New Session button
+     * takes: it resolves the blank the workspace already expects and puts the new
+     * session on screen. `sessions.create` stays as the fallback for a build whose
+     * UI layer does not expose it.
+     */
+    function newSessionHere() {
+      if (cursorElement === null) ensureCursor()
+      const row = cursorElement
+      const label = row === null ? '' : labelOf(row) || describeElement(row)
+      const workspaceId = workspaceIdOfRow(row)
+      const where = workspaceId === null ? 'new session' : `new session in ${label}`
+      const ui = clientService('uiWorkspace')
+      if (ui !== undefined && typeof ui.startSession === 'function') {
+        try {
+          if (workspaceId === null) ui.startSession()
+          else ui.startSession(workspaceId)
+          publish(where)
+        } catch (error) {
+          publish(`the app refused a new session: ${messageOf(error)}`)
+        }
+        return
+      }
+      const sessions = clientService('sessions')
+      if (sessions !== undefined && typeof sessions.create === 'function') {
+        Promise.resolve(sessions.create(workspaceId === null ? undefined : { workspaceId }))
+          .then((id) => {
+            if (ui !== undefined && typeof ui.openSession === 'function' && id !== null && id !== undefined) {
+              ui.openSession(id)
+            }
+            publish(where)
+          })
+          .catch((error) => publish(`the app refused a new session: ${messageOf(error)}`))
+        return
+      }
+      publish('this build has no new-session entry point')
+    }
+
     /* The columns, as the running app actually marks them: the centre column
      * carries `data-conversation-session` plus `data-conversation-region` and
      * `data-conversation-scroll` inside it
@@ -637,7 +705,9 @@ window.__ModuleLoader__.load({
     function focusRegion(where) {
       const right = where === 'right'
       const name = right ? 'right sidebar' : 'left sidebar'
+      const from = state.region
       state.region = right ? 'right' : 'left'
+      markFocusedElement()
       const root = right ? rightSidebarRoot() : leftSidebarRoot()
       let first = root?.querySelector(ROW_SELECTOR) || null
       // The left column ships no marker of its own in the app frame, and its
@@ -647,6 +717,15 @@ window.__ModuleLoader__.load({
       if (first === null && !right) {
         const rightbar = rightSidebarRoot()
         first = collectRows().find((row) => rightbar === null || !rightbar.contains(row)) || null
+      }
+      // Arriving from the session, the cursor lands on the session being read, so
+      // `j`/`k` walk the tree from where the user actually is rather than from the
+      // top of a list they then have to search. A cursor already in the column is
+      // left where it stood.
+      if (from === 'session' && !right) {
+        first = currentSessionRow(collectRows()) || first
+      } else if (cursorElement !== null && root !== null && root.contains?.(cursorElement) === true) {
+        first = cursorElement
       }
       if (first) {
         setCursor(first)
@@ -713,86 +792,187 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * `i`: hand the keyboard to the composer so a message can be typed without
-     * leaving the layer. The region moves to the session with it, because that is
-     * where the user now is.
+     * `i`: the caret goes into the composer and the layer becomes insert, so a
+     * message can be typed without leaving the layer. `Esc` comes back to normal
+     * without giving the field up, and the region moves to the session with it,
+     * because that is where the user now is.
      */
     function focusComposer() {
       const input = composerInput()
       if (input === null) {
         publish('no composer here')
+        return false
+      }
+      if (!focusQuietly(input)) {
+        publish('the composer refused focus')
+        return false
+      }
+      state.mode = 'insert'
+      state.region = 'session'
+      state.focus = 'composer'
+      setCaretHidden(false)
+      markFocusedElement()
+      publish('insert — a message can be typed · Esc returns to normal')
+      return true
+    }
+
+    /* ------------------------------------------------------------------ *
+     * Normal and insert, and the two marks that make the mode visible.
+     *
+     * Normal keeps the composer focused and takes the caret away, which is the
+     * modal contract at its cheapest: nothing is blurred, so no draft is
+     * interrupted, but a key that maps to nothing is swallowed rather than typed.
+     * `insert` is the other half, and only `i` or a click into a field enters it.
+     * ------------------------------------------------------------------ */
+
+    const CARET_ATTRIBUTE = 'data-vimnav-caret'
+    const FOCUS_ATTRIBUTE = 'data-vimnav-focus'
+
+    /** The field whose caret this layer is hiding, and the value it had before. */
+    let caretElement = null
+    let caretPrevious = ''
+
+    /** The element marked as focused in normal mode. */
+    let focusedElement = null
+
+    /**
+     * Raised while the layer focuses something itself. `focus()` fires `focusin`
+     * synchronously, and the listener that turns a focused field into insert mode
+     * must not read the layer's own call as a click, or `C-j` would land in
+     * insert mode and contradict the key it came from.
+     */
+    let quietFocus = 0
+
+    /**
+     * Hide the caret of whichever field holds focus, or give it back. The style
+     * is written inline and with priority because the application's own rule for
+     * the composer is more specific than any selector this bundle could ship, and
+     * the attribute stays as the fallback for a build that strips inline styles.
+     */
+    function setCaretHidden(hidden) {
+      if (hidden !== true) {
+        if (caretElement === null) return
+        if (caretPrevious === '') caretElement.style?.removeProperty?.('caret-color')
+        else caretElement.style?.setProperty?.('caret-color', caretPrevious)
+        caretElement.removeAttribute?.(CARET_ATTRIBUTE)
+        caretElement = null
+        caretPrevious = ''
         return
       }
+      const active = document.activeElement
+      if (!isTextTarget(active)) return
+      if (caretElement === active) return
+      setCaretHidden(false)
+      caretElement = active
+      caretPrevious = active.style?.getPropertyValue?.('caret-color') || ''
+      active.style?.setProperty?.('caret-color', 'transparent', 'important')
+      active.setAttribute?.(CARET_ATTRIBUTE, 'hidden')
+    }
+
+    /** Focus a field without letting the layer's own `focusin` listener read it as a click. */
+    function focusQuietly(element) {
+      if (element === null || element === undefined) return false
+      if (typeof element.focus !== 'function') return false
+      quietFocus += 1
       try {
-        input.focus({ preventScroll: true })
+        element.focus({ preventScroll: true })
       } catch {
         try {
-          input.focus()
+          element.focus()
         } catch {
-          publish('the composer refused focus')
-          return
+          return false
         }
+      } finally {
+        quietFocus -= 1
       }
-      state.typing = true
-      state.region = 'session'
-      publish('composer — typing · Esc gives the keys back')
+      return true
     }
 
-    /**
-     * Whether the composer owns the keyboard because `i` handed it over. The flag
-     * is re-checked against the live focus, so a click somewhere else does not
-     * leave the layer deaf to its own keys.
-     */
-    function composerOwnsKeys() {
-      if (state.typing === false) return false
-      if (isTextTarget(document.activeElement)) return true
-      state.typing = false
-      return false
-    }
-
-    /**
-     * The text field Esc is allowed to take the keys back from. A dialog's own
-     * input is not it, because a modal owns its Esc, and the composer is the one
-     * field the layer ever stands in front of. Focus counts whether or not `i`
-     * put it there: clicking into the field must not become a trap.
-     */
-    function releaseableField() {
-      const active = document.activeElement
-      if (!isTextTarget(active)) return null
-      if (
-        typeof active.closest === 'function' &&
-        active.closest('[role="dialog"],[role="alertdialog"],[data-modal]') !== null
-      ) {
-        return null
-      }
+    /** Whether an element is the composer or lives inside it. */
+    function composerOwns(element) {
+      if (element === null || element === undefined) return false
       const input = composerInput()
-      if (input === null) return null
-      if (active === input) return active
-      if (typeof input.contains === 'function' && input.contains(active)) return active
-      if (typeof active.closest === 'function' && active.closest('[data-composer-input]') !== null) return active
-      return null
+      if (input === null) return false
+      if (element === input) return true
+      if (typeof input.contains === 'function' && input.contains(element) === true) return true
+      return typeof element.closest === 'function' && element.closest('[data-composer-input]') !== null
     }
 
     /**
-     * Esc gives the field its focus back and keeps the layer: one Esc releases
-     * the composer, the next one leaves. `j`/`k` read the region rather than the
-     * live focus, so scrolling still works when the app puts the caret back.
+     * The one element normal mode marks as focused. The messages are marked on
+     * their scrollport rather than on a turn, because a turn is replaced on every
+     * streamed token and a box around one would flicker.
      */
-    function releaseComposer(field) {
-      state.typing = false
-      state.region = 'session'
-      try {
-        field.blur?.()
-      } catch {
-        /* a field that cannot blur still loses the flag */
+    function markFocusedElement() {
+      let target = null
+      let kind = ''
+      if (state.armed && state.region === 'session') {
+        kind = state.focus === 'transcript' ? 'transcript' : 'composer'
+        target = kind === 'transcript' ? transcriptScroller() : composerInput()
       }
-      if (isTextTarget(document.activeElement)) {
-        // Say it rather than pretend it worked, because the next report would
-        // otherwise be "Esc does nothing" with no way to tell which half failed.
-        publish('the field took the keys back — click away, then Esc')
+      if (focusedElement !== null && focusedElement !== target) {
+        focusedElement.removeAttribute?.(FOCUS_ATTRIBUTE)
+        focusedElement = null
+      }
+      if (target === null || target === undefined) return
+      if (typeof target.setAttribute !== 'function') return
+      focusedElement = target
+      target.setAttribute(FOCUS_ATTRIBUTE, kind)
+    }
+
+    /** `normal`: the keys are the layer's and the caret stays out of the way. */
+    function enterNormal(message) {
+      state.mode = 'normal'
+      state.sequence = ''
+      setCaretHidden(true)
+      markFocusedElement()
+      publish(message || 'normal')
+    }
+
+    /**
+     * `C-j`: the input box takes focus back inside normal mode, so the caret is
+     * not there and `i` is still the key that starts typing.
+     */
+    function focusComposerNormal() {
+      const input = composerInput()
+      if (input === null) {
+        publish('no composer here')
         return
       }
-      publish('field released — j/k read the session, Esc leaves')
+      focusQuietly(input)
+      state.mode = 'normal'
+      state.region = 'session'
+      state.focus = 'composer'
+      setCaretHidden(true)
+      markFocusedElement()
+      publish('input box · normal — i to type, j/k to scroll, Esc leaves')
+    }
+
+    /**
+     * `C-k`: the keys go up to the messages. The composer gives up the live focus
+     * with them, so the application's own idea of where the caret is agrees with
+     * the marker this layer draws.
+     */
+    function focusTranscript() {
+      const scroller = transcriptScroller()
+      if (scroller === null) {
+        publish('no messages here')
+        return
+      }
+      const active = document.activeElement
+      if (isTextTarget(active) && composerOwns(active)) {
+        setCaretHidden(false)
+        try {
+          active.blur?.()
+        } catch {
+          /* a field that cannot blur still loses the keys */
+        }
+      }
+      state.mode = 'normal'
+      state.region = 'session'
+      state.focus = 'transcript'
+      markFocusedElement()
+      publish('messages · j/k scroll · C-j back to the input box · i to type')
     }
 
     /* ------------------------------------------------------------------ *
@@ -1578,8 +1758,20 @@ window.__ModuleLoader__.load({
       state.leapMode = 'browse'
       state.leapHistoryIndex = -1
       state.leapAction = null
-      state.typing = false
+      state.focus = 'composer'
       state.region = initialRegion()
+      // A field that is not the composer keeps its own keys: a dialog's input must
+      // not have its first letters eaten by a layer that armed underneath it. The
+      // composer is the one field normal mode stands in front of, and it keeps the
+      // focus there with the caret hidden.
+      if (isTextTarget(document.activeElement) && composerOwns(document.activeElement) === false) {
+        state.mode = 'insert'
+        state.region = 'session'
+        publish('a text field has focus — insert · Esc gives the keys to the layer')
+        return
+      }
+      setCaretHidden(true)
+      markFocusedElement()
       ensureCursor()
       publish(`vim-nav on · ${state.region} — Esc leaves, Space for the leap, ? for keys`)
     }
@@ -1593,18 +1785,23 @@ window.__ModuleLoader__.load({
       state.leapQuery = ''
       state.followKey = ''
       state.leapAction = null
-      state.typing = false
+      state.focus = 'composer'
       state.region = 'left'
       clearCursor()
+      // Leaving the layer gives the caret back, so a user who stayed in the
+      // composer can type the moment the mode is off.
+      setCaretHidden(false)
+      markFocusedElement()
       publish(reason || 'off')
     }
 
     function openHints() {
-      // Hint mode swallows single letters, so it must not open while the user is
-      // typing: the layer would look armed while the composer silently ignored
-      // its keys.
-      if (isTextTarget(document.activeElement)) {
-        publish('a text field has focus, so Esc first, then f')
+      // Hint mode swallows single letters, so it must not open in insert mode:
+      // the layer would look armed while the field silently ignored its keys.
+      // Normal mode may hold focus in the composer and still take hints, because
+      // normal is the mode that owns the keys.
+      if (state.mode === 'insert') {
+        publish('insert has the keys, so Esc first, then f')
         return
       }
       const hints = refreshHints()
@@ -1644,16 +1841,11 @@ window.__ModuleLoader__.load({
      * while a text field has focus behaves exactly like the ordinary one.
      */
     function leaveOrDisarm() {
-      // The composer comes first: Esc backs out of one thing at a time, and the
-      // thing the layer handed over is the keyboard itself.
-      if (state.typing === true) {
-        const field = composerInput()
-        if (field === null) {
-          state.typing = false
-          publish('the composer is gone — Esc leaves')
-          return
-        }
-        releaseComposer(field)
+      // Insert mode is the only thing standing between the keys and the layer,
+      // and Esc steps out of it rather than out of the whole layer: the ladder is
+      // insert, then normal, then off.
+      if (state.mode === 'insert') {
+        enterNormal('normal — i types, Esc leaves')
         return
       }
       if (state.mode === 'hint' || state.mode === 'help') {
@@ -1697,10 +1889,11 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * The Ctrl chords the layer adds: `C-h`/`C-l` move the cursor to a column and
-     * `C-u`/`C-d` page the transcript. They are read before the modifier guard so
-     * they reach the layer at all, and anything else answers false, which leaves
-     * the app's own chords untouched.
+     * The Ctrl chords the layer adds: `C-h`/`C-l` move the cursor to a column,
+     * `C-k` takes the keys up to the messages, `C-j` brings them back to the input
+     * box without insert mode, and `C-u`/`C-d` page the transcript. They are read
+     * before the modifier guard so they reach the layer at all, and anything else
+     * answers false, which leaves the app's own chords untouched.
      */
     function handleControlKey(key) {
       if (key === 'h' || key === 'l') {
@@ -1708,6 +1901,16 @@ window.__ModuleLoader__.load({
         // otherwise keep swallowing the keys the column now needs.
         if (state.mode === 'leap') closeLeap('leap closed — still armed')
         focusRegion(key === 'h' ? 'left' : 'right')
+        return true
+      }
+      if (key === 'k') {
+        if (state.mode === 'leap') closeLeap('leap closed — still armed')
+        focusTranscript()
+        return true
+      }
+      if (key === 'j') {
+        if (state.mode === 'leap') closeLeap('leap closed — still armed')
+        focusComposerNormal()
         return true
       }
       if (key === 'u' || key === 'd') {
@@ -1731,30 +1934,16 @@ window.__ModuleLoader__.load({
         return
       }
 
-      // Esc gives a text field back before it gives anything else back, and it
-      // does so whether or not `i` handed the keys over: arming with the caret
-      // already in the composer must not be a trap, and the user asked for the
-      // field to go on Esc. A dialog's input is not that field, so a modal keeps
-      // its own Esc, and the leap and the other modes are left to their own
-      // back-out below.
-      if (event.key === 'Escape' && state.mode === 'normal') {
-        const field = releaseableField()
-        if (field !== null) {
-          event.preventDefault()
-          event.stopImmediatePropagation()
-          releaseComposer(field)
-          return
-        }
-      }
-
-      // `i` handed the composer the keyboard, so the layer stops mapping keys
-      // until Esc takes them back: a typed `j` has to be the letter j, and a typed
-      // `?` has to be a question mark.
-      if (composerOwnsKeys()) {
+      // Insert mode is the field's: every key is a letter, the caret is drawn, and
+      // the one key the layer keeps is Esc, which returns to normal without giving
+      // the field up. This replaces the older rule where Esc released whichever
+      // field happened to hold focus, because the mode now says which half owns
+      // the keys instead of the layer guessing.
+      if (state.mode === 'insert') {
         if (event.key === 'Escape') {
           event.preventDefault()
           event.stopImmediatePropagation()
-          leaveOrDisarm()
+          enterNormal('normal — i types, Esc leaves')
         }
         return
       }
@@ -1820,13 +2009,28 @@ window.__ModuleLoader__.load({
         return
       }
 
-      // Normal mode. Anything not in the map is swallowed: that is the point of
-      // a modal layer, and Esc gets you out.
+      // Normal mode. A key that maps to something is the layer's, and so is a key
+      // that would have gone into the composer: the field is focused but not
+      // listening, and a `j` that typed a j behind a hidden caret would be the
+      // worst of both modes. Esc is always the way out.
       const handled = handleNormalKey(key, code)
-      if (handled) {
+      if (handled || isTypedCharacter(event)) {
         event.preventDefault()
         event.stopImmediatePropagation()
       }
+    }
+
+    /**
+     * A key that would put a character into the focused field. Normal mode
+     * swallows these, because the composer keeps focus there while the caret is
+     * hidden, and a modal layer that silently typed would be worse than none.
+     */
+    function isTypedCharacter(event) {
+      if (event.ctrlKey || event.metaKey || event.altKey) return false
+      const key = event.key
+      if (typeof key !== 'string') return false
+      if (key.length === 1) return true
+      return key === 'Backspace' || key === 'Delete'
     }
 
     function handleNormalKey(key, code) {
@@ -1862,7 +2066,18 @@ window.__ModuleLoader__.load({
           else publish('no row selected')
           return true
         case 'i':
-          focusComposer()
+          // One key, two meanings, decided by the column that owns the keys: a
+          // new session where the cursor stands in the sidebar, and the caret into
+          // the composer everywhere else.
+          if (state.region === 'left') {
+            newSessionHere()
+            return true
+          }
+          if (state.region === 'session') {
+            focusComposer()
+            return true
+          }
+          publish('i makes a session in the sidebar, and types in a session')
           return true
         case ' ':
           // Space is the leap everywhere in this layer, focused composer or not.
@@ -1918,20 +2133,34 @@ window.__ModuleLoader__.load({
   border-radius: 4px;
   background: color-mix(in oklab, var(--dsw-alias-brand-primary, #4c8dff) 12%, transparent);
 }
+/* Which half of the session normal mode has the keys on. The composer takes a
+   solid ring and the messages a dashed one, both drawn inside the element so
+   nothing in the layout moves when the focus does. */
+[data-vimnav-focus='composer'] {
+  outline: 2px solid var(--dsw-alias-brand-primary, #4c8dff) !important;
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+[data-vimnav-focus='transcript'] {
+  outline: 1px dashed color-mix(in oklab, var(--dsw-alias-brand-primary, #4c8dff) 65%, transparent) !important;
+  outline-offset: -1px;
+}
+[data-vimnav-caret='hidden'] { caret-color: transparent !important; }
 [data-vimnav-ui] { font-family: var(--dsw-font-family, ui-sans-serif, system-ui, sans-serif); }
 `
 
     const KEYMAP = [
       ['j / k', 'next / previous row, or one line of transcript while the keys are on the session'],
+      ['C-k / C-j', 'up to the messages / back down to the input box, without insert mode'],
+      ['i', 'a new session in the sidebar, or the caret into the composer in a session'],
       ['Enter or o', 'open the row: a workspace folds and you stay, anything else opens and the layer leaves'],
-      ['i', 'hand the keyboard to the composer, so a message can be typed; Esc takes it back'],
       ['Space', 'the leap: the whole tree as one translucent list'],
       ['g g / G', 'top / newest turn'],
       ['d / u or C-d / C-u', 'half page down / up'],
       ['h / l or C-h / C-l', 'the left / right sidebar — and how the keys leave the session'],
       ['f', 'type a label to go there, then leave the layer'],
       ['?', 'this list'],
-      ['Esc', 'release the composer if it has focus, otherwise leave the layer'],
+      ['Esc', 'insert, then normal, then off: one step per press'],
     ]
 
     /** The keys the leap adds once it is open, for the help panel. */
@@ -2300,17 +2529,23 @@ window.__ModuleLoader__.load({
       if (view.mode === 'leap') return null
 
       const state =
-        view.mode === 'hint' ? `hint · ${view.hintTyped || 'type a label'}` : view.mode === 'help' ? 'help' : 'on'
+        view.mode === 'hint'
+          ? `hint · ${view.hintTyped || 'type a label'}`
+          : view.mode === 'help'
+            ? 'help'
+            : view.mode === 'insert'
+              ? 'insert'
+              : 'normal'
       // The pill has to say where the keys are going, because the same two keys
       // mean different things in a column and in the session.
       const focusNote =
-        view.typing === true
-          ? 'composer · Esc gives the keys back'
+        view.mode === 'insert'
+          ? 'insert · Esc returns to normal'
           : view.region === 'session'
-            ? 'session · j/k scroll · i to type'
-            : isTextTarget(document.activeElement)
-              ? 'field has focus · Esc releases it'
-              : ''
+            ? view.focus === 'transcript'
+              ? 'messages · j/k scroll · C-j to the input box · i to type'
+              : 'input box · normal · i to type · C-k to the messages'
+            : ''
       const keys = `${view.rowsLabel} · j/k · Space leap · f hints · ? keys · Esc back`
 
       // Two levels, like the hint labels and the leap: a fixed full-window
@@ -2389,6 +2624,72 @@ window.__ModuleLoader__.load({
     }
 
     /* ------------------------------------------------------------------ *
+     * The mode label, in the row the app already draws under the composer.
+     * ------------------------------------------------------------------ */
+
+    /**
+     * NORMAL, INSERT, or the screen standing over them, beside the token and cost
+     * readouts. That row is where the eye already goes for the state of a session,
+     * so the mode belongs in it rather than floating over the message it is about,
+     * and the badge renders nothing while the layer is off, because a label that
+     * says "off" forever is furniture.
+     */
+    function ModeBadge() {
+      const view = useVimNavState()
+      if (!view.armed) return null
+      const mode =
+        view.mode === 'insert'
+          ? 'INSERT'
+          : view.mode === 'hint'
+            ? 'HINT'
+            : view.mode === 'help'
+              ? 'HELP'
+              : view.mode === 'leap'
+                ? 'LEAP'
+                : 'NORMAL'
+      const title =
+        view.mode === 'insert'
+          ? 'the keys go to the composer · Esc returns to normal'
+          : view.region === 'session'
+            ? `the keys go to the ${view.focus === 'transcript' ? 'messages' : 'input box'} · i types · Esc leaves`
+            : `the keys go to the ${view.region === 'right' ? 'right' : 'left'} sidebar · i makes a session`
+      const brand = 'var(--dsw-alias-brand-primary, #4c8dff)'
+      return h(
+        'span',
+        {
+          'data-vimnav-ui': 'mode',
+          title,
+          style: {
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '5px',
+            padding: '1px 7px',
+            border: `1px solid ${view.mode === 'insert' ? brand : 'currentColor'}`,
+            borderRadius: '999px',
+            fontSize: '10px',
+            fontWeight: 600,
+            letterSpacing: '0.08em',
+            lineHeight: '16px',
+            whiteSpace: 'nowrap',
+            opacity: view.mode === 'insert' ? 1 : 0.7,
+            color: view.mode === 'insert' ? brand : 'inherit',
+            background: 'transparent',
+          },
+        },
+        h('span', {
+          style: {
+            width: '5px',
+            height: '5px',
+            borderRadius: '999px',
+            background: 'currentColor',
+            flex: '0 0 auto',
+          },
+        }),
+        mode,
+      )
+    }
+
+    /* ------------------------------------------------------------------ *
      * Wiring.
      * ------------------------------------------------------------------ */
 
@@ -2441,6 +2742,17 @@ window.__ModuleLoader__.load({
         ),
       )
 
+      // The mode label rides the row the app already draws under the composer,
+      // which is where the token and cost readouts live, so the mode sits beside
+      // them instead of floating over the message it is about. The slot is
+      // session-scoped, so it appears with a conversation and stays out of the
+      // way when there is none.
+      disposers.push(
+        ctx.slots.inject('conversation.composer.dock', () =>
+          ctx.slots.register({ name: 'conversation.composer.dock', id: 'vim-nav.mode', order: 3 }, ModeBadge),
+        ),
+      )
+
       // Marks and the visit history outlive a reload, because a mark you have to
       // set again after every restart is not a mark.
       leapLoad()
@@ -2464,6 +2776,33 @@ window.__ModuleLoader__.load({
               /* a harness element without remove() keeps the node; harmless */
             }
           }
+        }),
+      )
+
+      // A field that takes focus means the user wants to type, whether they
+      // clicked it or tabbed into it, so the layer goes to insert instead of
+      // swallowing the first letters of a message. Normal mode focuses the
+      // composer itself, and the `quietFocus` counter is what stops this listener
+      // from reading that call as a click and contradicting `C-j`.
+      disposers.push(
+        ctx.effect(() => {
+          if (typeof document.addEventListener !== 'function') return undefined
+          const onFocusIn = (event) => {
+            if (!state.armed) return
+            if (state.mode === 'insert') return
+            if (quietFocus > 0) return
+            const target = event.target
+            if (!isTextTarget(target)) return
+            if (isOurUi(target)) return
+            state.mode = 'insert'
+            state.region = 'session'
+            state.focus = 'composer'
+            setCaretHidden(false)
+            markFocusedElement()
+            publish('insert — a message can be typed · Esc returns to normal')
+          }
+          document.addEventListener('focusin', onFocusIn, true)
+          return () => document.removeEventListener('focusin', onFocusIn, true)
         }),
       )
 
@@ -2558,6 +2897,13 @@ window.__ModuleLoader__.load({
         leapSelect,
         rowKeyOf,
         toggleOf,
+        focusComposer,
+        focusComposerNormal,
+        focusTranscript,
+        enterNormal,
+        newSessionHere,
+        workspaceIdOfRow,
+        ModeBadge,
       },
     }
   },
