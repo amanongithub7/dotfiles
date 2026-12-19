@@ -7,26 +7,29 @@ for the hint mode; the row cursor and the explicit normal mode come from Vim.
 
 Press `Ctrl+Space` to arm the layer. A translucent pill appears at the top centre
 of the window, on the same line the leap uses, and starts reporting what it is
-doing; every key in the table below becomes live until `Esc` disarms it. While
-the layer is off it touches nothing at all and draws nothing, so the pill is the
-only passive indicator and it is absent until the chord arrives.
+doing; every key in the table below becomes live until `Esc` disarms it. The keys
+land where you already are rather than at the top of the sidebar: in the list when
+the focus was on a tree row, and in the conversation when one is on screen, which
+is what the pill's `left`, `session` or `right` label reports the moment it arms.
+While the layer is off it touches nothing at all and draws nothing, so the pill is
+the only passive indicator and it is absent until the chord arrives.
 
 ## Keys
 
 | Key | Action |
 | --- | --- |
 | `Ctrl+Space` | arm or disarm the layer |
-| `j` / `k` | move the row cursor down / up in a column, or scroll the conversation one line down / up once the session owns the keys |
+| `j` / `k` | move the row cursor down / up in a column, or scroll the conversation one line down / up while the region is the session |
 | `Enter`, `o` | open the row under the cursor: a workspace or sub-workspace folds in place and the layer stays armed on it, anything else opens and the layer leaves |
 | `Space` | open the leap, the translucent index of every row, starting on the session you are in |
 | `i` | hand the keyboard to the message composer so you can type; `Esc` takes it back without leaving the layer |
 | `g g` | scroll the transcript to the newest turn |
 | `G` | jump to the oldest turn |
 | `d` / `u` or `Ctrl+d` / `Ctrl+u` | half-page down / up in the transcript |
-| `h` / `H` or `Ctrl+h`, `l` / `L` or `Ctrl+l` | move focus to the left or right column, closing the leap first if it is open |
+| `h` / `H` or `Ctrl+h`, `l` / `L` or `Ctrl+l` | move focus to the left or right column, closing the leap first if it is open; this is also how the keys leave the conversation |
 | `f` | open hint mode: every visible target gets a label, type its label to go there and leave the layer |
 | `?` | show the key list |
-| `Esc` | leave hint, help or leap mode; from normal mode, disarm the layer |
+| `Esc` | release the composer if it has focus; otherwise leave hint, help or leap mode, and from normal mode disarm the layer |
 
 Hint labels are assigned in home-row order — `s`, `d`, `f`, `g`, `h`, `j`,
 `k`, `l`, `a`, … — and the alphabet continues with two-letter labels once the
@@ -46,12 +49,28 @@ text field or a contenteditable region, so `j`/`k` move the cursor rather than
 typing those letters into the field. The way to write a message is `i`, which
 hands the keyboard to the composer on purpose: from that moment the layer maps
 nothing, so a typed `j` is the letter j and `Ctrl+u` stays the text field's own
-editing key. `Esc` takes the keyboard back and leaves the layer armed on the
-session, because reading the conversation is the obvious next thing; `j`/`k` then
-scroll it a line at a time instead of walking the sidebar. The pill says which
-state it is in, `composer · Esc gives the keys back` while typing and
-`session · j/k scroll · i to type` after the handover, so the same two keys
-never change meaning without saying so.
+editing key.
+
+`Esc` gives the composer back, and it does so whether or not `i` made the
+handover, because the layer asks whether the focused element *is* the composer
+rather than whether it handed the field over earlier. A click into the field is
+therefore not a trap. The field goes first and the layer second, one `Esc` each,
+which keeps the key honest in both states: release the caret, then leave. After
+the release, `j`/`k` read the conversation a line at a time instead of walking the
+sidebar, and they keep doing so even if the application puts the caret back where
+it was, because the region rather than the live focus decides what the keys mean.
+The pill says which state it is in, `composer · Esc gives the keys back` while the
+handover is live, `field has focus · Esc releases it` when the field is merely
+focused, and `session · j/k scroll · i to type` once the keys are on the
+conversation, so the same two keys never change meaning without saying so.
+
+If the field will not let go, the pill says `the field took the keys back — click
+away, then Esc` rather than pretending the release worked, so a refusal in a real
+window is readable instead of silent.
+
+A dialog's own input is left alone: `releaseableField` refuses anything inside
+`role="dialog"`, `role="alertdialog"` or `[data-modal]`, because a modal owns its
+own `Esc` and the layer only ever stands in front of the composer.
 
 `f` still refuses to open hint mode while a text field has focus, so the label
 letters can never be typed into the field by accident.
@@ -62,6 +81,15 @@ The layer tracks one extra piece of state, the region: the left sidebar, the
 session in the middle, or the right column. It exists because the same two keys
 have to mean two things, walking a list in a column and reading a conversation in
 a session, and because the pill can then say which one it is.
+
+Where the region starts is a reading of the window rather than a fixed default.
+Arming with the focus on a tree row keeps the keys in the list, because the user
+was already walking it. Arming with the focus anywhere in the conversation column,
+the composer included, or with a conversation on screen and the focus nowhere in
+particular, puts the keys on the session. That order matters, because the common
+case — the app focuses the composer by itself — has to scroll the conversation
+rather than silently park the cursor on a sidebar row. `h` and `Ctrl+h` are the
+one-key way back to the list, and the pill names whichever region won.
 
 `j`/`k` walk the row cursor while the region is a column. Once the region is the
 session they scroll the transcript by 48 pixels a press, with no smooth
@@ -85,15 +113,25 @@ to the app.
 
 Finding the columns is easier on one side than on the other. The right column
 ships a stable marker, `data-rightbar-col`, on `css.rightbarCol` in
-`dsh-client-ui-layout/src/client/AppFrame.tsx:61`. The left column ships nothing
-of its own, so the layer tries three containers in order — its own
+`dsh-client-ui-layout/src/client/AppFrame.tsx:61`, and the conversation column
+ships three: `data-conversation-region` and `data-conversation-session` on the
+column itself, and `data-conversation-scroll` on the scroller inside it, all from
+`dsh-client-ui-conversation/src/client/skeleton/ConversationContent.tsx:187-204`.
+`columnOf` matches those as one selector list, the right column first so a nested
+case cannot be read as the centre, and `rowOf` matches `[data-row-key]` and then
+checks the key's prefix, which is what separates "the user was in the list" from
+"the user was in the conversation".
+
+The left column ships nothing of its own, so the layer tries its own
 `data-vimnav-sidebar` attribute (which only the smoke test's fake uses), the
-sidebar's `data-sidebar-scrollport` on `SidebarRoot.tsx:416`, then `aside` and
-`nav` — and if none of them answers, it takes the first visible row that is not
-inside the right column. That fallback is a heuristic rather than a measurement,
-because `data-sidebar-scrollport` is only rendered while the sidebar panel is
-expanded (`data-sidebar-scrollport={wide ? '' : undefined}`), so a collapsed
-sidebar has to be handled by inference.
+sidebar's `data-sidebar-scrollport` on `SidebarRoot.tsx:416`, and
+`data-sidebar-list-area`; if none of them answers it takes the first visible row
+that is not inside the right column. That fallback is a heuristic rather than a
+measurement, because `data-sidebar-scrollport` is only rendered while the sidebar
+panel is expanded (`data-sidebar-scrollport={wide ? '' : undefined}`), so a
+collapsed sidebar has to be handled by inference. An earlier version also tried
+`aside` and `nav` here; both were guesses, and neither element exists in the app
+frame, so they were removed.
 
 The transcript is found by walking up from `data-vimnav-transcript`, which the
 smoke test's fake uses, or from the shipped `data-conversation-scroll` marker on
@@ -319,7 +357,9 @@ rather than as a rule.
   registrations, the entry chord, the row cursor, workspace folding in place,
   hint labels, the leap with its filter, marks and history, the text-field
   pass-through, `Esc` and the transcript scroll, the column chords and their
-  regions, the composer handover with `i` and `Esc`, one-line transcript
+  regions, the composer handover with `i` and `Esc`, the region following the user
+  into a conversation, `Esc` releasing a composer that was only clicked into and
+  leaving the layer for the press after, one-line transcript
   scrolling in the session, arming on the session the app marks open, the leap's
   delete, archive and rename keys against fake services that record what they
   were handed, and it renders each component once in every mode the leap card
@@ -362,16 +402,25 @@ rows without one of those roles is invisible to `j` and `k` and absent from the
 leap until it is added to the selector list.
 
 Folding a workspace in place was confirmed in the running window on
-2026-12-17; the leap, the menu-button fix, the pill's move out of the composer
-dock and the column regions with the composer handover are newer than the last
-restart and have not been used there yet, because the smoke test exercises the
-key handler and not the application.
+2026-12-17. The layer went into live use on 2026-12-19 and came back with two
+reports — `Esc` did not release a focused composer, and `j`/`k` did not scroll —
+and both are explained by the same gate rather than by a DOM guess: the release
+was wired only to the handover `i` performs, and the region reached the session
+only through `i` or `Ctrl+l`, so an armed layer with the caret in the composer had
+neither. Release-on-focus and the region default above are the fix, and neither
+has been seen in the live window yet, because the smoke test drives the key
+handler against a fake DOM rather than the application, so the next live session
+is the confirmation.
 
-The region model rests on one DOM signal read from the shipped sources, the
-`aria-selected` on the open session's row. If a future build marks the open
-session some other way, `j`/`k` keep working, but the leap opens at the top of
-the tree again, because nothing else in the window names the conversation on
-screen. The left column is the other soft spot: it has no marker of its own, so
+The region model rests on DOM signals read from the shipped sources: the
+conversation column's own `data-conversation-session`, `data-conversation-content`
+and `data-conversation-scroll`, which decide what "a conversation is on screen"
+means, and the `aria-selected` on the open session's row, which is what puts the
+row cursor and the leap on the conversation you are reading. If a future build
+marks the open session some other way, `j`/`k` keep working off the column
+markers, but the cursor and the leap fall back to the top of the tree again,
+because nothing else in the window names the conversation on screen. The left
+column is the other soft spot: it has no marker of its own, so
 `Ctrl+h` falls back to "the first visible row outside the right column" whenever
 the sidebar's scrollport is absent, which it is while the sidebar panel is
 collapsed.
@@ -380,7 +429,10 @@ Whether the composer accepts a programmatic focus from a plugin has not been see
 live. The application focuses that same element imperatively from its own input
 facade, so the call should land, but the handover is the first thing worth
 checking on a real window: if `i` reports `the composer refused focus`, the
-element wants a real click before it will take keys.
+element wants a real click before it will take keys. Its sibling unknown is the
+release, because a `blur()` from a plugin is read back on the same tick: if the
+application re-focuses the caret, the pill says `the field took the keys back —
+click away, then Esc` rather than reporting a release that did not happen.
 
 The delete, archive and rename keys talk to the app's services through
 `ctx.get`, which is a guess about how a client plugin may reach a service at

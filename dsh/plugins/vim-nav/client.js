@@ -551,16 +551,30 @@ window.__ModuleLoader__.load({
       activate(element)
     }
 
+    /* The columns, as the running app actually marks them: the centre column
+     * carries `data-conversation-session` plus `data-conversation-region` and
+     * `data-conversation-scroll` inside it
+     * (`dsh-client-ui-conversation/src/client/skeleton/ConversationContent.tsx:187-204`);
+     * the right column carries `data-rightbar-col`
+     * (`dsh-client-ui-layout/src/client/AppFrame.tsx:61`); the left column ships
+     * no attribute of its own, so a tree row or its own scroll port stands in.
+     */
+    const RIGHT_COLUMN_MARKER = '[data-vimnav-sidebar-right],[data-rightbar-col]'
+    const LEFT_COLUMN_MARKER = '[data-vimnav-sidebar],[data-sidebar-scrollport],[data-sidebar-list-area]'
+    const SESSION_COLUMN_MARKER =
+      '[data-conversation-session],[data-conversation-scroll],[data-conversation-region]'
+
     /**
-     * The left column has no attribute of its own in the app frame, so its own
-     * scroll port stands in for it; the right column ships `data-rightbar-col`.
+     * The left column has no marker of its own in the app frame, and its scroll
+     * port is only rendered while it is wide
+     * (`dsh-client-ui-sidebar/src/client/SidebarRoot.tsx:416`), so the tree rows
+     * are the dependable answer and these two are the fast one.
      */
     function leftSidebarRoot() {
       return (
         document.querySelector('[data-vimnav-sidebar]') ||
         document.querySelector('[data-sidebar-scrollport]') ||
-        document.querySelector('aside') ||
-        document.querySelector('nav') ||
+        document.querySelector('[data-sidebar-list-area]') ||
         null
       )
     }
@@ -569,10 +583,50 @@ window.__ModuleLoader__.load({
       return (
         document.querySelector('[data-vimnav-sidebar-right]') ||
         document.querySelector('[data-rightbar-col]') ||
-        document.querySelectorAll('aside')[1] ||
-        document.querySelector('main') ||
         null
       )
+    }
+
+    /** The sidebar tree row an element sits in, if it sits in one at all. */
+    function rowOf(element) {
+      if (element === null || element === undefined || typeof element.closest !== 'function') return null
+      const row = element.closest('[data-row-key]')
+      if (row === null) return null
+      const kind = rowKindOf(row)
+      return kind === 'workspace' || kind === 'session' ? row : null
+    }
+
+    /** Which column an element belongs to, or null when nothing claims it. */
+    function columnOf(element) {
+      if (element === null || element === undefined || typeof element.closest !== 'function') return null
+      if (element.closest(RIGHT_COLUMN_MARKER) !== null) return 'right'
+      if (element.closest(LEFT_COLUMN_MARKER) !== null) return 'left'
+      if (element.closest(SESSION_COLUMN_MARKER) !== null) return 'session'
+      return null
+    }
+
+    /** Whether a conversation is on screen at all. */
+    function sessionOpen() {
+      return (
+        document.querySelector('[data-conversation-session]') !== null ||
+        document.querySelector('[data-conversation-content]') !== null ||
+        document.querySelector('[data-conversation-scroll]') !== null
+      )
+    }
+
+    /**
+     * Where the keys land when the layer arms. The layer follows the user rather
+     * than resetting to the sidebar: arm from the list and `j`/`k` walk it, arm
+     * with a conversation on screen and `j`/`k` read it, which is the reason the
+     * region exists at all. `h`/`C-h` and `l`/`C-l` move it afterwards.
+     */
+    function initialRegion() {
+      const active = document.activeElement
+      if (rowOf(active) !== null) return 'left'
+      const column = columnOf(active)
+      if (column !== null) return column
+      if (sessionOpen()) return 'session'
+      return 'left'
     }
 
     /**
@@ -694,6 +748,51 @@ window.__ModuleLoader__.load({
       if (isTextTarget(document.activeElement)) return true
       state.typing = false
       return false
+    }
+
+    /**
+     * The text field Esc is allowed to take the keys back from. A dialog's own
+     * input is not it, because a modal owns its Esc, and the composer is the one
+     * field the layer ever stands in front of. Focus counts whether or not `i`
+     * put it there: clicking into the field must not become a trap.
+     */
+    function releaseableField() {
+      const active = document.activeElement
+      if (!isTextTarget(active)) return null
+      if (
+        typeof active.closest === 'function' &&
+        active.closest('[role="dialog"],[role="alertdialog"],[data-modal]') !== null
+      ) {
+        return null
+      }
+      const input = composerInput()
+      if (input === null) return null
+      if (active === input) return active
+      if (typeof input.contains === 'function' && input.contains(active)) return active
+      if (typeof active.closest === 'function' && active.closest('[data-composer-input]') !== null) return active
+      return null
+    }
+
+    /**
+     * Esc gives the field its focus back and keeps the layer: one Esc releases
+     * the composer, the next one leaves. `j`/`k` read the region rather than the
+     * live focus, so scrolling still works when the app puts the caret back.
+     */
+    function releaseComposer(field) {
+      state.typing = false
+      state.region = 'session'
+      try {
+        field.blur?.()
+      } catch {
+        /* a field that cannot blur still loses the flag */
+      }
+      if (isTextTarget(document.activeElement)) {
+        // Say it rather than pretend it worked, because the next report would
+        // otherwise be "Esc does nothing" with no way to tell which half failed.
+        publish('the field took the keys back — click away, then Esc')
+        return
+      }
+      publish('field released — j/k read the session, Esc leaves')
     }
 
     /* ------------------------------------------------------------------ *
@@ -1480,9 +1579,9 @@ window.__ModuleLoader__.load({
       state.leapHistoryIndex = -1
       state.leapAction = null
       state.typing = false
-      state.region = 'left'
+      state.region = initialRegion()
       ensureCursor()
-      publish('vim-nav on — Esc to leave, Space for the leap, ? for keys')
+      publish(`vim-nav on · ${state.region} — Esc leaves, Space for the leap, ? for keys`)
     }
 
     function disarm(reason) {
@@ -1548,14 +1647,13 @@ window.__ModuleLoader__.load({
       // The composer comes first: Esc backs out of one thing at a time, and the
       // thing the layer handed over is the keyboard itself.
       if (state.typing === true) {
-        state.typing = false
-        const input = composerInput()
-        try {
-          input?.blur?.()
-        } catch {
-          /* a field that cannot blur still loses the flag */
+        const field = composerInput()
+        if (field === null) {
+          state.typing = false
+          publish('the composer is gone — Esc leaves')
+          return
         }
-        publish('composer released — j/k read the session, Esc leaves')
+        releaseComposer(field)
         return
       }
       if (state.mode === 'hint' || state.mode === 'help') {
@@ -1631,6 +1729,22 @@ window.__ModuleLoader__.load({
           arm()
         }
         return
+      }
+
+      // Esc gives a text field back before it gives anything else back, and it
+      // does so whether or not `i` handed the keys over: arming with the caret
+      // already in the composer must not be a trap, and the user asked for the
+      // field to go on Esc. A dialog's input is not that field, so a modal keeps
+      // its own Esc, and the leap and the other modes are left to their own
+      // back-out below.
+      if (event.key === 'Escape' && state.mode === 'normal') {
+        const field = releaseableField()
+        if (field !== null) {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          releaseComposer(field)
+          return
+        }
       }
 
       // `i` handed the composer the keyboard, so the layer stops mapping keys
@@ -1808,16 +1922,16 @@ window.__ModuleLoader__.load({
 `
 
     const KEYMAP = [
-      ['j / k', 'next / previous row, or one line of transcript once the session owns the keys'],
+      ['j / k', 'next / previous row, or one line of transcript while the keys are on the session'],
       ['Enter or o', 'open the row: a workspace folds and you stay, anything else opens and the layer leaves'],
       ['i', 'hand the keyboard to the composer, so a message can be typed; Esc takes it back'],
       ['Space', 'the leap: the whole tree as one translucent list'],
       ['g g / G', 'top / newest turn'],
       ['d / u or C-d / C-u', 'half page down / up'],
-      ['h / l or C-h / C-l', 'jump to the left / right sidebar'],
+      ['h / l or C-h / C-l', 'the left / right sidebar — and how the keys leave the session'],
       ['f', 'type a label to go there, then leave the layer'],
       ['?', 'this list'],
-      ['Esc', 'leave the layer'],
+      ['Esc', 'release the composer if it has focus, otherwise leave the layer'],
     ]
 
     /** The keys the leap adds once it is open, for the help panel. */
@@ -2195,9 +2309,9 @@ window.__ModuleLoader__.load({
           : view.region === 'session'
             ? 'session · j/k scroll · i to type'
             : isTextTarget(document.activeElement)
-              ? 'text field has focus · Esc to type'
+              ? 'field has focus · Esc releases it'
               : ''
-      const keys = `${view.rowsLabel} · j/k · Space leap · f hints · ? keys · Esc off`
+      const keys = `${view.rowsLabel} · j/k · Space leap · f hints · ? keys · Esc back`
 
       // Two levels, like the hint labels and the leap: a fixed full-window
       // wrapper carries the z-index that keeps the overlay above the

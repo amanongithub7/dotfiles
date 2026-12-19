@@ -56,7 +56,11 @@ class FakeElement {
   }
   appendChild(child) {
     child.parentElement = this
-    child.ownerDocument = this.ownerDocument
+    // A parent without a document must not erase the one the child was built
+    // with: `add()` gives every fixture the real document, and blur needs it.
+    if (this.ownerDocument !== null && this.ownerDocument !== undefined) {
+      child.ownerDocument = this.ownerDocument
+    }
     this.children.push(child)
     return child
   }
@@ -68,11 +72,12 @@ class FakeElement {
     }
     return false
   }
+  /** Real `closest` takes a selector list, and the layer matches columns by list. */
   closest(selector) {
-    const wanted = selector.replace(/[[\]]/g, '').split('=')[0]
+    const parts = selector.split(',').map((part) => part.trim())
     let node = this
     while (node) {
-      if (wanted === 'data-vimnav-ui' && node.hasAttribute('data-vimnav-ui')) return node
+      if (matches(node, parts)) return node
       node = node.parentElement
     }
     return null
@@ -85,6 +90,11 @@ class FakeElement {
   }
   blur() {
     this.focused = false
+    // A real blur moves focus, and the layer reads the live focus to decide
+    // whether the field it released stayed released.
+    if (this.ownerDocument && this.ownerDocument.activeElement === this) {
+      this.ownerDocument.activeElement = this.ownerDocument.body
+    }
   }
   scrollIntoView() {
     this.scrolledIntoView = true
@@ -144,6 +154,14 @@ function matches(element, parts) {
     if (part === '[data-rightbar-col]' && element.hasAttribute('data-rightbar-col')) return true
     if (part === '[data-sidebar-scrollport]' && element.hasAttribute('data-sidebar-scrollport')) return true
     if (part === '[data-conversation-scroll]' && element.hasAttribute('data-conversation-scroll')) return true
+    // The column markers the layer matches by selector list: the centre column
+    // and the two sidebars.
+    if (part === '[data-vimnav-ui]' && element.hasAttribute('data-vimnav-ui')) return true
+    if (part === '[data-row-key]' && element.hasAttribute('data-row-key')) return true
+    if (part === '[data-conversation-session]' && element.hasAttribute('data-conversation-session')) return true
+    if (part === '[data-conversation-content]' && element.hasAttribute('data-conversation-content')) return true
+    if (part === '[data-conversation-region]' && element.hasAttribute('data-conversation-region')) return true
+    if (part === '[data-sidebar-list-area]' && element.hasAttribute('data-sidebar-list-area')) return true
     const selectedMatch = /^\[aria-selected="([^"]+)"\]$/.exec(part)
     if (selectedMatch && element.getAttribute('aria-selected') === selectedMatch[1]) return true
   }
@@ -1014,6 +1032,54 @@ assert.ok(rowB.hasAttribute('data-vimnav-current'), 'and moves the row cursor in
 fireKey({ key: 'Escape', code: 'Escape' })
 assert.equal(state.armed, false, 'the block ends with the layer off')
 
+// --- The layer follows you into the conversation ---------------------------
+// A conversation is on screen when the centre column marks itself, which the app
+// does with `data-conversation-session` and `data-conversation-scroll`
+// (`ConversationContent.tsx:197` and `:204`). Arming there has to land the keys
+// on the session, because `j`/`k` reading the conversation is the reason the
+// region exists at all; `h` is how the list gets them back.
+const conversation = add('div', { 'data-conversation-session': 'session:b' })
+document.activeElement = body
+arm()
+assert.equal(state.region, 'session', 'arming with a conversation on screen puts the keys on the session')
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'and the cursor still starts on the open session')
+transcript.scrollCalls.length = 0
+result = fireKey({ key: 'j', code: 'KeyJ' })
+assert.equal(result.prevented, true, 'j is consumed')
+assert.ok(transcript.scrollCalls.length > 0, 'and scrolls the conversation instead of walking the sidebar')
+fireKey({ key: 'h', code: 'KeyH' })
+assert.equal(state.region, 'left', 'h hands the keys back to the list')
+assert.ok(rowA.hasAttribute('data-vimnav-current'), 'putting the cursor at the top of it')
+result = fireKey({ key: 'j', code: 'KeyJ' })
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'where j walks rows again rather than scrolling')
+
+// Arming from a tree row keeps the keys in the sidebar, because that is where
+// the user already was.
+document.activeElement = rowB
+arm()
+assert.equal(state.region, 'left', 'arming from a tree row keeps the keys in the list')
+document.activeElement = body
+fireKey({ key: 'Escape', code: 'Escape' })
+
+// --- Esc releases a composer that was focused without `i` ------------------
+// Focus in the composer is not the same as the handover `i` performs, and a click
+// into the field must not become a trap: Esc gives the field back first and only
+// leaves the layer on the next press.
+document.activeElement = composer
+arm()
+assert.equal(state.typing, false, 'a click into the composer is not the handover')
+assert.equal(state.region, 'session', 'the composer sits in a conversation, so the keys land there')
+result = fireKey({ key: 'Escape', code: 'Escape', target: composer })
+assert.equal(result.prevented, true, 'Esc is consumed by the layer rather than reaching the app')
+assert.equal(state.armed, true, 'the field goes back before the layer does')
+assert.equal(composer.focused, false, 'the composer lost focus')
+assert.equal(document.activeElement, body, 'and focus returned to the page')
+result = fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.armed, false, 'a second Esc, with no field in hand, leaves the layer')
+
+body.children.splice(body.children.indexOf(conversation), 1)
+conversation.parentElement = null
+
 for (const entry of [hud, hints, help]) {
   const tree = entry.component({ useVimNavState: () => state })
   const nodes = []
@@ -1032,5 +1098,6 @@ console.log('the one-line translucent armed pill and its absence while disarmed,
 console.log('cursor rule in the document, entry chord, row cursor, workspace folding in place,')
 console.log('Enter and label leaving the layer, the leap with filter, marks and history,')
 console.log('columns and their Ctrl chords, the composer handover, session j/k scrolling,')
+console.log('the region following the user into a conversation, Esc releasing a clicked-into composer,')
 console.log('mapped keys winning over a focused text field, Esc, transcript scroll,')
 console.log(`and component render (${rendered.join(', ')}, ${state.rowsLabel}).`)
