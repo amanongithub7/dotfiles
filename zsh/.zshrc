@@ -120,6 +120,25 @@ setopt hist_save_no_dups
 setopt hist_ignore_dups
 setopt hist_find_no_dups 
 
+# vi mode
+#
+# Nothing else in this file, oh-my-zsh or zinit enables it, so without this line
+# the main keymap stays emacs and the comment below is a lie. Concretely, with
+# emacs mode `Esc h` runs run-help on the preceding command instead of leaving
+# the line in command mode, which is why Esc then h inserts or misfires rather
+# than moving the cursor.
+#
+# Keep this line above the keybinds at the end of this file: `bindkey -v` swaps
+# the MAIN keymap to vi insert, and those bindings are written afterwards. It is
+# only vi insert and vi command that change -- the `.safe` keymap keeps the
+# emacs bindings, so `Esc h` and `Esc ?` stay swallowed there.
+bindkey -v
+# 10 ms, not zsh's 400 ms default, so Esc registers as a mode change immediately
+# rather than after a visible pause. A longer value also lets a quick Esc-then-key
+# pair arrive as one `Esc <key>` sequence, which runs an emacs binding rather than
+# two vi keys.
+KEYTIMEOUT=1
+
 # tmux-sessionizer keybind
 bindkey -s ^o "tmux-sessionizer\n"
 
