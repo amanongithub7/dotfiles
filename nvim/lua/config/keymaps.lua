@@ -300,25 +300,26 @@ vim.schedule(function()
     { "<leader>ad", group = "deepseek", icon = "󱢴" },
     { "<leader>ao", group = "opencode", icon = { icon = "󰆍", color = "green" } },
     { "<leader>aod", group = "diff", icon = "󰊢" },
-    { "<leader>b", desc = "Buffers", icon = "󰈔" },
+    { "<leader>b", desc = "buffers", icon = "󰈔" },
     { "<leader>m", group = "bookmarks", icon = "󰂺" },
     { "<leader>o", group = "org", icon = "󱇗" },
     -- org.nvim calls its own keys "org: ..." and leaves its groups bare; the
     -- spec below shortens the titles and adds icons. which-key applies specs
     -- after the real keymaps (which-key/buf.lua:134-138), so these win.
     -- First the keys that exist outside an org buffer:
-    { "<leader>oa", desc = "agenda dispatcher", icon = "󰃶" },
-    { "<leader>oc", desc = "capture", icon = "󰷬" },
-    { "<leader>og", desc = "go to heading", icon = "󱎸" },
+    { "<leader>oa", desc = "Agenda Dispatcher", icon = "󰃶" },
+    { "<leader>oc", desc = "Capture", icon = "󰷬" },
+    { "<leader>og", desc = "Go to Heading", icon = "󱎸" },
     { "<leader>oh", desc = "Keymap Cheatsheet", icon = "󰥻" },
     { "<leader>ol", group = "links", icon = "󰌹" },
-    { "<leader>ols", desc = "store link", icon = "󰲔" },
+    { "<leader>ols", desc = "Store Link", icon = "󰲔" },
+    { "<leader>ot", desc = "Tutor", icon = "󰑴" },
     { "<leader>ox", group = "clock & effort", icon = "󰅐" },
-    { "<leader>oxj", desc = "go to clocked task", icon = "󱑎" },
-    { "<leader>oxo", desc = "clock out", icon = "󰔛" },
-    { "<leader>oxq", desc = "cancel clock", icon = "󰭜" },
+    { "<leader>oxj", desc = "Go to Clocked Task", icon = "󱑎" },
+    { "<leader>oxo", desc = "Clock Out", icon = "󰔛" },
+    { "<leader>oxq", desc = "Cancel Clock", icon = "󰭜" },
     { "<leader>oV", group = "views & boards", icon = "󰨝" },
-    { "<leader>oVk", desc = "kanban board", icon = "󰔲" },
+    { "<leader>oVk", desc = "Kanban Board", icon = "󰔲" },
     -- then the families that only exist inside org buffers. `oh` itself is the
     -- cheatsheet above, so which-key keeps that label; the plugin's heading
     -- keys stay on oh<c>, oh<p>, oh<s> and so on.
@@ -332,7 +333,7 @@ vim.schedule(function()
     { "<leader>?", desc = "Buffer Local Keymaps", icon = "󰋗" },
     { "<leader>w", group = "windows", icon = "󰖲" },
     { "<leader>v", desc = "V-env Selector", icon = "" },
-    { "<leader>T", group = "Terminal", icon = "\u{f120}" },
+    { "<leader>T", group = "terminal", icon = "\u{f120}" },
     -- groups whose maps were removed: hide the empty menu entries
     { "<leader>f", hidden = true },
     { "<leader>q", hidden = true },
@@ -348,6 +349,23 @@ end)
 -- there are no children, so it fires immediately. `g?` inside an org buffer
 -- opens the same sheet; `:help org-keymaps` is the manual's full keymap list.
 vim.keymap.set("n", "<leader>oh", "<cmd>Org help<cr>", { desc = "Keymap Cheatsheet" })
+
+-- The org tutor, on <leader>ot as asked. Inside an org buffer the plugin already
+-- uses `ot` for its "Set tags" action (config/mappings.lua sets `set_tags`
+-- to `<prefix>t`), and a buffer-local map beats a global one, so the FileType
+-- autocommand below takes the key back for the tutor in org buffers.
+-- vim.schedule lands our map after the plugin's, whichever order the two
+-- FileType handlers run in. Set tags keeps its Emacs alias `<C-c><C-q>`
+-- (`:help org-emacs-keys`), and `:Org set_tags` calls it by name.
+vim.keymap.set("n", "<leader>ot", "<cmd>Org tutor<cr>", { desc = "Tutor" })
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = { "org", "orgagenda", "orgcolumns", "orgcustomize", "orgformulas", "orglog" },
+  callback = function(args)
+    vim.schedule(function()
+      vim.keymap.set("n", "<leader>ot", "<cmd>Org tutor<cr>", { buffer = args.buf, desc = "Tutor" })
+    end)
+  end,
+})
 
 -- markdown-only headings/markdown-plus group
 vim.api.nvim_create_autocmd("FileType", {
