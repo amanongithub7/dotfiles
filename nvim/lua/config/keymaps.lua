@@ -295,9 +295,10 @@ vim.schedule(function()
   wk.add({
     { "<leader>a", group = "AI", icon = "󰚩" },
     -- one sub-namespace per AI plugin, nothing else directly under <leader>a
-    { "<leader>ac", group = "codecompanion" },
-    { "<leader>ad", group = "deepseek" },
-    { "<leader>ao", group = "opencode", icon = { icon = "󱙺", color = "green" } },
+    -- icons: md-dolphin (nerd font has no whale), md-console, md-message_processing
+    { "<leader>ac", group = "codecompanion", icon = "󰍦" },
+    { "<leader>ad", group = "deepseek", icon = "󱢴" },
+    { "<leader>ao", group = "opencode", icon = { icon = "󰆍", color = "green" } },
     { "<leader>aod", group = "diff", icon = "󰊢" },
     { "<leader>b", desc = "Buffers", icon = "󰈔" },
     { "<leader>m", group = "bookmarks", icon = "󰂺" },
