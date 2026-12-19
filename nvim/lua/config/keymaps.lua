@@ -215,10 +215,10 @@ vim.api.nvim_create_autocmd({ "BufEnter", "FileType" }, {
     end, "New/Refresh Note")
     map("<leader>zq", function()
       require("zotero").ask_opencode()
-    end, "Ask opencode (paper agent)")
+    end, "Ask opencode (Paper Agent)")
     map("<leader>zh", function()
       require("zotero").guide()
-    end, "Guide (colors & keys)")
+    end, "Guide (Colors & Keys)")
   end,
 })
 
