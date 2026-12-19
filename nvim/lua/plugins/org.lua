@@ -14,6 +14,10 @@ return {
     lazy = false,
     version = "*",
     opts = {
+      -- `~/org` is a symlink to beorg's iCloud container
+      --   ~/Library/Mobile Documents/iCloud~com~appsonthemove~beorg/Documents/org
+      -- so this Mac and the iPhone (beorg) edit the same files. The paths stay
+      -- spelled `~/org` (glob included) and resolve through the link.
       org_directory = "~/org",
       -- Everything the agenda, the global TODO list and the kanban board read.
       -- This one glob is the "global view across every project" this plugin was
@@ -21,6 +25,13 @@ return {
       -- shows up in the agenda.
       agenda_files = { "~/org/**/*.org" },
       default_notes_file = "~/org/refile.org",
+      mappings = {
+        -- The plugin prefixes every description with "org: " and appends hints
+        -- such as "(count: 4 go to target, 16 last stored, 1 ask date)".
+        -- short_desc drops both, but only in which-key popups - `g?` still
+        -- shows the full text (org.nvim lua/org/mappings.lua:231-237).
+        short_desc = true,
+      },
       -- Kanban board of the agenda files: `:Org kanban`, or <leader>oVk.
       -- `columns = {}` (the default) means one column per TODO keyword.
       extensions = { kanban = {} },
