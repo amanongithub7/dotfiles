@@ -16,9 +16,10 @@
 
  *
  * That listener is why the HUD says whether the layer is armed. It is never
- * silently swallowing keystrokes: it only acts while armed, and it refuses to
- * act at all while focus is in a text field or contenteditable, so the composer
- * keeps working exactly as before.
+ * silently swallowing keystrokes: it acts only while armed, and it stops mapping
+ * keys the moment the composer owns the keyboard, so typing keeps working
+ * exactly as before. `i` hands the composer the keyboard on purpose, and `Esc`
+ * takes it back.
  */
 
 window.__ModuleLoader__.load({
@@ -80,6 +81,14 @@ window.__ModuleLoader__.load({
       // the cursor drops to the top of the list instead of staying where the
       // user put it.
       followKey: '',
+      // Which column owns the keys: the left sidebar, the right one, or the
+      // conversation in the middle. It decides what `j`/`k` mean, because the
+      // same two keys walk a list in a column and read the session in a session.
+      region: 'left', // 'left' | 'session' | 'right'
+      // True while `i` has handed the keyboard to the composer. The layer maps
+      // nothing then, so a typed `j` is the letter j and `Esc` takes the keys
+      // back.
+      typing: false,
     }
 
     function subscribe(listener) {
@@ -432,6 +441,25 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * The session row the app is showing as open. Its rows carry
+     * `aria-selected="true"` while their id matches the session the main area is
+     * displaying, which is the only thing in the DOM that names the conversation
+     * being read.
+     */
+    function currentSessionRow(rows) {
+      for (const row of rows) {
+        if (rowKindOf(row) !== 'session') continue
+        if (row.getAttribute?.('aria-selected') === 'true') return row
+      }
+      return null
+    }
+
+    /** Where the cursor starts: the session you are in, or the top of the list. */
+    function startRow(rows) {
+      return currentSessionRow(rows) || rows[0] || null
+    }
+
     function ensureCursor() {
       const rows = collectRows()
       state.rows = rows
@@ -448,7 +476,7 @@ window.__ModuleLoader__.load({
         }
       }
       if (cursorElement !== null && !rows.includes(cursorElement)) clearCursor()
-      if (cursorElement === null && rows.length > 0) setCursor(rows[0])
+      if (cursorElement === null && rows.length > 0) setCursor(startRow(rows))
       return rows
     }
 
@@ -523,47 +551,61 @@ window.__ModuleLoader__.load({
       activate(element)
     }
 
+    /**
+     * The left column has no attribute of its own in the app frame, so its own
+     * scroll port stands in for it; the right column ships `data-rightbar-col`.
+     */
+    function leftSidebarRoot() {
+      return (
+        document.querySelector('[data-vimnav-sidebar]') ||
+        document.querySelector('[data-sidebar-scrollport]') ||
+        document.querySelector('aside') ||
+        document.querySelector('nav') ||
+        null
+      )
+    }
+
+    function rightSidebarRoot() {
+      return (
+        document.querySelector('[data-vimnav-sidebar-right]') ||
+        document.querySelector('[data-rightbar-col]') ||
+        document.querySelectorAll('aside')[1] ||
+        document.querySelector('main') ||
+        null
+      )
+    }
+
+    /**
+     * Move the cursor into a column and remember that the column owns the keys,
+     * because that is what `j`/`k` read to decide whether they walk a list or
+     * scroll the conversation.
+     */
     function focusRegion(where) {
-      if (where === 'left') {
-        const left =
-          document.querySelector('[data-vimnav-sidebar]') ||
-          document.querySelector('aside') ||
-          document.querySelector('nav')
-        const first = left?.querySelector(ROW_SELECTOR)
-        if (first) {
-          setCursor(first)
-          publish('left sidebar · ' + describeElement(first))
-        } else {
-          publish('no left sidebar row')
-        }
-        return
+      const right = where === 'right'
+      const name = right ? 'right sidebar' : 'left sidebar'
+      state.region = right ? 'right' : 'left'
+      const root = right ? rightSidebarRoot() : leftSidebarRoot()
+      let first = root?.querySelector(ROW_SELECTOR) || null
+      // The left column ships no marker of its own in the app frame, and its
+      // scrollport is only rendered while the panel is expanded. So rather than
+      // trust a container, take the first visible row that is not in the right
+      // column: that is the sidebar list.
+      if (first === null && !right) {
+        const rightbar = rightSidebarRoot()
+        first = collectRows().find((row) => rightbar === null || !rightbar.contains(row)) || null
       }
-      if (where === 'right') {
-        const right =
-          document.querySelector('[data-vimnav-sidebar-right]') ||
-          document.querySelectorAll('aside')[1] ||
-          document.querySelector('main')
-        const first = right?.querySelector(ROW_SELECTOR)
-        if (first) {
-          setCursor(first)
-          publish('right sidebar · ' + describeElement(first))
-        } else {
-          publish('no right sidebar row')
-        }
-        return
-      }
-      const row = document.querySelector('[role="treeitem"]')
-      if (row) {
-        setCursor(row)
-        publish('sidebar · ' + describeElement(row))
+      if (first) {
+        setCursor(first)
+        publish(`${name} · ${describeElement(first)}`)
       } else {
-        publish('no sidebar row')
+        publish(`no ${name} row`)
       }
     }
 
     /** Scroll the transcript. Walks up to the first scrollable ancestor of the turns. */
     function transcriptScroller() {
       const seed =
+        document.querySelector('[data-conversation-scroll]') ||
         document.querySelector('[data-vimnav-transcript]') ||
         document.querySelector('main') ||
         document.body
@@ -585,6 +627,73 @@ window.__ModuleLoader__.load({
       else if (where === 'bottom') scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
       else scroller.scrollBy({ top: where * (scroller.clientHeight || 400), behavior: 'smooth' })
       publish(where === 'top' ? 'top' : where === 'bottom' ? 'newest' : 'scrolled')
+    }
+
+    /** Pixels one `j`/`k` press moves the transcript: a line, near enough. */
+    const TRANSCRIPT_LINE = 48
+
+    /**
+     * One line of transcript per press. `j`/`k` mean this once the session owns
+     * the keys, which is the whole reason the layer tracks a region: the same two
+     * keys walk a list in a column and read a conversation in the session.
+     */
+    function scrollTranscriptLine(direction) {
+      const scroller = transcriptScroller()
+      scroller.scrollBy({ top: direction * TRANSCRIPT_LINE, behavior: 'auto' })
+      publish(direction > 0 ? 'a line down' : 'a line up')
+    }
+
+    /**
+     * The message composer: a `contenteditable` that ships `data-composer-input`
+     * with `role="textbox"` on it. Focus in this app is imperative rather than
+     * declarative, so the layer has to ask for it instead of expecting the app to
+     * have focused it already.
+     */
+    function composerInput() {
+      return (
+        document.querySelector('[data-composer-input]') ||
+        document.querySelector('[role="textbox"][aria-multiline="true"]') ||
+        document.querySelector('textarea') ||
+        null
+      )
+    }
+
+    /**
+     * `i`: hand the keyboard to the composer so a message can be typed without
+     * leaving the layer. The region moves to the session with it, because that is
+     * where the user now is.
+     */
+    function focusComposer() {
+      const input = composerInput()
+      if (input === null) {
+        publish('no composer here')
+        return
+      }
+      try {
+        input.focus({ preventScroll: true })
+      } catch {
+        try {
+          input.focus()
+        } catch {
+          publish('the composer refused focus')
+          return
+        }
+      }
+      state.typing = true
+      state.region = 'session'
+      publish('composer — typing · Esc gives the keys back')
+    }
+
+    /**
+     * Whether the composer owns the keyboard because `i` handed it over. The flag
+     * is re-checked against the live focus, so a click somewhere else does not
+     * leave the layer deaf to its own keys.
+     */
+    function composerOwnsKeys() {
+      if (state.typing === false) return false
+      if (isTextTarget(document.activeElement)) return true
+      state.typing = false
+      return false
     }
 
     /* ------------------------------------------------------------------ *
@@ -728,8 +837,14 @@ window.__ModuleLoader__.load({
       const items = leapRefresh()
       const matches = leapMatches()
       // Start on the row the cursor already occupies: the leap is a way to
-      // travel from where you are, not a way to lose your place.
-      const at = cursorElement === null ? -1 : matches.findIndex((item) => item.element === cursorElement)
+      // travel from where you are, not a way to lose your place. With no cursor
+      // yet, "where you are" is the session the app has open.
+      const elements = matches.map((item) => item.element)
+      const here =
+        cursorElement !== null && elements.includes(cursorElement)
+          ? cursorElement
+          : currentSessionRow(elements)
+      const at = here === null ? -1 : elements.indexOf(here)
       state.leapIndex = at >= 0 ? at : 0
       if (matches.length > 0) setCursor(matches[state.leapIndex].element)
       publish(`${items.length} rows — j/k to move, g to filter, Enter to open`)
@@ -1364,6 +1479,8 @@ window.__ModuleLoader__.load({
       state.leapMode = 'browse'
       state.leapHistoryIndex = -1
       state.leapAction = null
+      state.typing = false
+      state.region = 'left'
       ensureCursor()
       publish('vim-nav on — Esc to leave, Space for the leap, ? for keys')
     }
@@ -1377,6 +1494,8 @@ window.__ModuleLoader__.load({
       state.leapQuery = ''
       state.followKey = ''
       state.leapAction = null
+      state.typing = false
+      state.region = 'left'
       clearCursor()
       publish(reason || 'off')
     }
@@ -1426,6 +1545,19 @@ window.__ModuleLoader__.load({
      * while a text field has focus behaves exactly like the ordinary one.
      */
     function leaveOrDisarm() {
+      // The composer comes first: Esc backs out of one thing at a time, and the
+      // thing the layer handed over is the keyboard itself.
+      if (state.typing === true) {
+        state.typing = false
+        const input = composerInput()
+        try {
+          input?.blur?.()
+        } catch {
+          /* a field that cannot blur still loses the flag */
+        }
+        publish('composer released — j/k read the session, Esc leaves')
+        return
+      }
       if (state.mode === 'hint' || state.mode === 'help') {
         state.mode = 'normal'
         state.hints = []
@@ -1466,6 +1598,27 @@ window.__ModuleLoader__.load({
       return matchesSpec(event, spec)
     }
 
+    /**
+     * The Ctrl chords the layer adds: `C-h`/`C-l` move the cursor to a column and
+     * `C-u`/`C-d` page the transcript. They are read before the modifier guard so
+     * they reach the layer at all, and anything else answers false, which leaves
+     * the app's own chords untouched.
+     */
+    function handleControlKey(key) {
+      if (key === 'h' || key === 'l') {
+        // From the leap this is the way out to a column: the card would
+        // otherwise keep swallowing the keys the column now needs.
+        if (state.mode === 'leap') closeLeap('leap closed — still armed')
+        focusRegion(key === 'h' ? 'left' : 'right')
+        return true
+      }
+      if (key === 'u' || key === 'd') {
+        scrollTranscript(key === 'd' ? 0.5 : -0.5)
+        return true
+      }
+      return false
+    }
+
     function handleKeyDown(event) {
       const spec = parseKeySpec(OPTIONS.keys)
 
@@ -1480,6 +1633,18 @@ window.__ModuleLoader__.load({
         return
       }
 
+      // `i` handed the composer the keyboard, so the layer stops mapping keys
+      // until Esc takes them back: a typed `j` has to be the letter j, and a typed
+      // `?` has to be a question mark.
+      if (composerOwnsKeys()) {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          leaveOrDisarm()
+        }
+        return
+      }
+
       // While armed, the mapped keys stay the layer's even with focus in a text
       // field: the layer is a modal mode, and `j`/`k` moving the cursor or
       // `Space` opening the leap is what the mode exists for. Every unmapped key
@@ -1490,6 +1655,13 @@ window.__ModuleLoader__.load({
           event.preventDefault()
           event.stopImmediatePropagation()
           leaveOrDisarm()
+          return
+        }
+        if (event.ctrlKey && !event.metaKey && !event.altKey) {
+          if (handleControlKey(String(event.key || '').toLowerCase())) {
+            event.preventDefault()
+            event.stopImmediatePropagation()
+          }
         }
         return
       }
@@ -1554,11 +1726,14 @@ window.__ModuleLoader__.load({
 
       switch (key) {
         case 'j':
-          moveRow(1)
+        case 'k': {
+          // The same two keys mean "next row" in a column and "one line down" in
+          // the session, which is why the region is tracked at all.
+          const step = key === 'j' ? 1 : -1
+          if (state.region === 'session') scrollTranscriptLine(step)
+          else moveRow(step)
           return true
-        case 'k':
-          moveRow(-1)
-          return true
+        }
         case 'g':
           state.sequence = 'g'
           publish('g…')
@@ -1571,6 +1746,9 @@ window.__ModuleLoader__.load({
           if (cursorElement === null) ensureCursor()
           if (cursorElement !== null) openRow(cursorElement)
           else publish('no row selected')
+          return true
+        case 'i':
+          focusComposer()
           return true
         case ' ':
           // Space is the leap everywhere in this layer, focused composer or not.
@@ -1630,12 +1808,13 @@ window.__ModuleLoader__.load({
 `
 
     const KEYMAP = [
-      ['j / k', 'next / previous row'],
+      ['j / k', 'next / previous row, or one line of transcript once the session owns the keys'],
       ['Enter or o', 'open the row: a workspace folds and you stay, anything else opens and the layer leaves'],
+      ['i', 'hand the keyboard to the composer, so a message can be typed; Esc takes it back'],
       ['Space', 'the leap: the whole tree as one translucent list'],
       ['g g / G', 'top / newest turn'],
-      ['d / u', 'half page down / up'],
-      ['h / l', 'jump to the left / right sidebar'],
+      ['d / u or C-d / C-u', 'half page down / up'],
+      ['h / l or C-h / C-l', 'jump to the left / right sidebar'],
       ['f', 'type a label to go there, then leave the layer'],
       ['?', 'this list'],
       ['Esc', 'leave the layer'],
@@ -1651,6 +1830,7 @@ window.__ModuleLoader__.load({
       ["'", 'go to a stored mark'],
       ['M', 'clear every mark'],
       ['i / o', 'walk back / forward through what you opened'],
+      ['C-h / C-l', 'close the leap and go to the left / right sidebar'],
       ['d', 'delete the selected workspace, or archive the selected session'],
       ['r', 'rename the selected workspace or session'],
       ['a', 'archive the selected session, or unarchive it when it already is'],
@@ -1935,6 +2115,13 @@ window.__ModuleLoader__.load({
                   'd delete a workspace / archive a session · r rename · a unarchive a session',
                 )
               : null,
+            view.leapMode === 'browse'
+              ? h(
+                  'div',
+                  { style: { marginTop: '2px', opacity: 0.6 } },
+                  'C-h / C-l leave for the left / right sidebar',
+                )
+              : null,
           ),
         ),
       )
@@ -2000,9 +2187,16 @@ window.__ModuleLoader__.load({
 
       const state =
         view.mode === 'hint' ? `hint · ${view.hintTyped || 'type a label'}` : view.mode === 'help' ? 'help' : 'on'
-      // The mapped keys win over a text field while armed, which is surprising
-      // if you are mid-sentence, so the line says how to get the keyboard back.
-      const focusNote = isTextTarget(document.activeElement) ? 'text field has focus · Esc to type' : ''
+      // The pill has to say where the keys are going, because the same two keys
+      // mean different things in a column and in the session.
+      const focusNote =
+        view.typing === true
+          ? 'composer · Esc gives the keys back'
+          : view.region === 'session'
+            ? 'session · j/k scroll · i to type'
+            : isTextTarget(document.activeElement)
+              ? 'text field has focus · Esc to type'
+              : ''
       const keys = `${view.rowsLabel} · j/k · Space leap · f hints · ? keys · Esc off`
 
       // Two levels, like the hint labels and the leap: a fixed full-window

@@ -83,6 +83,9 @@ class FakeElement {
   focus() {
     this.focused = true
   }
+  blur() {
+    this.focused = false
+  }
   scrollIntoView() {
     this.scrolledIntoView = true
   }
@@ -133,6 +136,16 @@ function matches(element, parts) {
     if (part === '[data-vimnav-row]' && element.hasAttribute('data-vimnav-row')) return true
     if (part === '[aria-expanded]' && element.hasAttribute('aria-expanded')) return true
     if (part === '[data-vimnav-transcript]' && element.hasAttribute('data-vimnav-transcript')) return true
+    // The sidebar fixture has always carried this attribute; the fake simply
+    // never learned the selector, so a lookup for the left column found nothing.
+    if (part === '[data-vimnav-sidebar]' && element.hasAttribute('data-vimnav-sidebar')) return true
+    if (part === '[data-vimnav-sidebar-right]' && element.hasAttribute('data-vimnav-sidebar-right')) return true
+    if (part === '[data-composer-input]' && element.hasAttribute('data-composer-input')) return true
+    if (part === '[data-rightbar-col]' && element.hasAttribute('data-rightbar-col')) return true
+    if (part === '[data-sidebar-scrollport]' && element.hasAttribute('data-sidebar-scrollport')) return true
+    if (part === '[data-conversation-scroll]' && element.hasAttribute('data-conversation-scroll')) return true
+    const selectedMatch = /^\[aria-selected="([^"]+)"\]$/.exec(part)
+    if (selectedMatch && element.getAttribute('aria-selected') === selectedMatch[1]) return true
   }
   return false
 }
@@ -180,7 +193,9 @@ const menuButton = new FakeElement('button', {
 menuButton.textContent = '...'
 rowA.appendChild(menuButton)
 sidebar.appendChild(rowA)
-const rowB = new FakeElement('div', { role: 'treeitem', 'data-row-key': 'session:b' })
+// `aria-selected` is what the app writes on the row of the session it has open,
+// so this row is the one the layer is expected to start on.
+const rowB = new FakeElement('div', { role: 'treeitem', 'data-row-key': 'session:b', 'aria-selected': 'true' })
 rowB.textContent = 'session beta'
 sidebar.appendChild(rowB)
 // The shape the app actually ships: a workspace is a treeitem whose own click
@@ -196,7 +211,7 @@ const transcript = add('main', { 'data-vimnav-transcript': '' })
 transcript.scrollHeight = 2000
 transcript.clientHeight = 400
 const button = add('button', { 'aria-label': 'send' }, 'Send')
-const composer = add('textarea', {})
+const composer = add('textarea', { 'data-composer-input': '' })
 const clickLog = []
 button.onEvent = (event) => clickLog.push(event.type)
 
@@ -497,14 +512,17 @@ assert.equal(result.prevented, true, 'the entry chord is consumed')
 assert.equal(state.armed, true, 'the entry chord arms the layer')
 
 // Rows are found, and j/k move the cursor over them. Arming parks the cursor on
-// the first row, so the first j advances rather than starts.
+// the row the app marks as the open session, so the cursor starts where the user
+// is rather than at the top of the list, and the first j advances from there.
 assert.equal(collectRows().length, 3, 'the sidebar rows are visible to the cursor')
-assert.ok(rowA.hasAttribute('data-vimnav-current'), 'arming parks the cursor on the first row')
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'arming parks the cursor on the open session')
 result = fireKey({ key: 'j', code: 'KeyJ' })
 assert.equal(result.prevented, true, 'j is consumed while armed')
-assert.ok(rowB.hasAttribute('data-vimnav-current'), 'j moves the cursor to the next row')
+assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'j moves the cursor to the next row')
 fireKey({ key: 'k', code: 'KeyK' })
-assert.ok(rowA.hasAttribute('data-vimnav-current'), 'k moves it back up')
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'k moves it back up')
+fireKey({ key: 'k', code: 'KeyK' })
+assert.ok(rowA.hasAttribute('data-vimnav-current'), 'and a second k reaches the row above')
 
 // Enter opens whatever the cursor is on, and the layer turns off with it: the
 // click is done, so an armed layer would only swallow the keys the opened view
@@ -578,7 +596,6 @@ assert.ok(
 // --- A workspace folds in place instead of ending the layer ---------------
 document.activeElement = body
 arm()
-fireKey({ key: 'j', code: 'KeyJ' })
 fireKey({ key: 'j', code: 'KeyJ' })
 assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'j walks the cursor onto the workspace row')
 rowWorkspace.dispatched.length = 0
@@ -875,6 +892,128 @@ state.leapMode = 'browse'
 state.leapAction = null
 state.mode = savedMode
 
+/* ---------------------------------------------------------------- *
+ * Columns, the composer handover and j/k in the session.
+ * ---------------------------------------------------------------- */
+
+// The right column is built here rather than beside the sidebar on purpose: the
+// assertions above count the rows the cursor walks and the rows the leap lists,
+// so a fixture added early would have moved those numbers.
+const rightbar = add('div', { 'data-rightbar-col': '' })
+const rowRight = new FakeElement('div', { role: 'treeitem', 'data-row-key': 'session:r1' })
+rowRight.textContent = 'inspector row'
+rightbar.appendChild(rowRight)
+
+// The block above leaves the layer armed with a cursor of its own, and arming
+// again keeps that cursor. Escape until it is off, so this block really does
+// start from nothing.
+for (let i = 0; i < 4 && state.armed; i += 1) fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.armed, false, 'the block starts from a clean, disarmed layer')
+
+arm()
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'arming starts on the session the app marks open')
+assert.equal(state.region, 'left', 'and the left sidebar owns the keys')
+
+// And Space lands the leap on that row, so the card opens on the session you are
+// in rather than at the top of the tree.
+fireKey({ key: ' ', code: 'Space' })
+assert.equal(state.mode, 'leap', 'Space opens the leap')
+assert.equal(leapSelected().element, rowB, 'which starts on the session the app marks open')
+fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.mode, 'normal', 'Esc closes the leap')
+assert.equal(state.armed, true, 'leaving the layer armed')
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'with the cursor where it was')
+
+// Ctrl-l and Ctrl-h move the cursor into a column. The app binds neither chord,
+// so nothing of its own stops working.
+result = fireKey({ key: 'l', code: 'KeyL', ctrlKey: true })
+assert.equal(result.prevented, true, 'Ctrl-l is consumed')
+assert.equal(state.region, 'right', 'and the region becomes the right column')
+assert.ok(rowRight.hasAttribute('data-vimnav-current'), 'with the cursor in it')
+result = fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
+assert.equal(result.prevented, true, 'Ctrl-h is consumed')
+assert.equal(state.region, 'left', 'and brings the region back to the left column')
+assert.ok(rowA.hasAttribute('data-vimnav-current'), 'on the first row of the sidebar')
+
+// The app's left column has no marker of its own, and its scrollport exists only
+// while the panel is expanded, so the lookup has a fallback: the first row that
+// is not in the right column. Take the marker away and the fallback must hold.
+sidebar.removeAttribute('data-vimnav-sidebar')
+fireKey({ key: 'l', code: 'KeyL', ctrlKey: true })
+assert.ok(rowRight.hasAttribute('data-vimnav-current'), 'Ctrl-l still reaches the right column')
+fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
+assert.ok(rowA.hasAttribute('data-vimnav-current'), 'and Ctrl-h finds the sidebar without a marker')
+sidebar.setAttribute('data-vimnav-sidebar', '')
+
+// The leap swallows every key while it is open, so Ctrl-h and Ctrl-l have to
+// close it on their way out: a column cannot use keys the card is eating.
+fireKey({ key: ' ', code: 'Space' })
+assert.equal(state.mode, 'leap', 'Space opens the leap')
+result = fireKey({ key: 'l', code: 'KeyL', ctrlKey: true })
+assert.equal(state.mode, 'normal', 'Ctrl-l closes the leap')
+assert.equal(state.region, 'right', 'and lands in the right column')
+
+// `i` hands the keyboard to the composer, so the layer must stop mapping keys:
+// a typed `j` is the letter j, and Ctrl-u stays the text field's own editing key.
+fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
+fireKey({ key: 'i', code: 'KeyI' })
+assert.equal(state.typing, true, 'i hands the keyboard over')
+assert.equal(state.region, 'session', 'and moves the region to the session')
+assert.equal(composer.focused, true, 'having focused the composer')
+document.activeElement = composer
+result = fireKey({ key: 'j', code: 'KeyJ', target: composer })
+assert.equal(result.prevented, false, 'a typed j reaches the composer')
+result = fireKey({ key: 'u', code: 'KeyU', ctrlKey: true, target: composer })
+assert.equal(result.prevented, false, 'and Ctrl-u stays with the composer too')
+
+// Esc takes the keys back without ending the mode: reading the conversation is
+// the next thing, and j/k are what read it once the session owns the keys.
+result = fireKey({ key: 'Escape', code: 'Escape', target: composer })
+assert.equal(result.prevented, true, 'Esc is consumed')
+assert.equal(state.typing, false, 'and takes the keyboard back')
+assert.equal(state.armed, true, 'leaving the layer armed')
+assert.equal(state.region, 'session', 'on the session')
+assert.equal(composer.focused, false, 'with the composer blurred')
+document.activeElement = body
+
+transcript.scrollCalls.length = 0
+result = fireKey({ key: 'j', code: 'KeyJ' })
+assert.equal(result.prevented, true, 'j in the session is consumed')
+assert.deepEqual(
+  transcript.scrollCalls.at(-1),
+  ['by', { top: 48, behavior: 'auto' }],
+  'and scrolls the transcript one line down',
+)
+result = fireKey({ key: 'k', code: 'KeyK' })
+assert.deepEqual(
+  transcript.scrollCalls.at(-1),
+  ['by', { top: -48, behavior: 'auto' }],
+  'while k scrolls it one line up',
+)
+result = fireKey({ key: 'd', code: 'KeyD', ctrlKey: true })
+assert.equal(result.prevented, true, 'Ctrl-d is consumed')
+assert.deepEqual(
+  transcript.scrollCalls.at(-1),
+  ['by', { top: 200, behavior: 'smooth' }],
+  'and pages down like the plain d it shadows',
+)
+result = fireKey({ key: 'u', code: 'KeyU', ctrlKey: true })
+assert.deepEqual(
+  transcript.scrollCalls.at(-1),
+  ['by', { top: -200, behavior: 'smooth' }],
+  'while Ctrl-u pages back up',
+)
+
+// Back to the sidebar with h, where j/k walk the rows again.
+fireKey({ key: 'h', code: 'KeyH' })
+assert.equal(state.region, 'left', 'h returns the region to the sidebar')
+result = fireKey({ key: 'j', code: 'KeyJ' })
+assert.equal(result.prevented, true, 'j is still consumed')
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'and moves the row cursor instead of scrolling')
+
+fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.armed, false, 'the block ends with the layer off')
+
 for (const entry of [hud, hints, help]) {
   const tree = entry.component({ useVimNavState: () => state })
   const nodes = []
@@ -892,5 +1031,6 @@ console.log('client.js smoke test passed: module id, injection, hud/hint/help/le
 console.log('the one-line translucent armed pill and its absence while disarmed,')
 console.log('cursor rule in the document, entry chord, row cursor, workspace folding in place,')
 console.log('Enter and label leaving the layer, the leap with filter, marks and history,')
+console.log('columns and their Ctrl chords, the composer handover, session j/k scrolling,')
 console.log('mapped keys winning over a focused text field, Esc, transcript scroll,')
 console.log(`and component render (${rendered.join(', ')}, ${state.rowsLabel}).`)

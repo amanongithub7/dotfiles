@@ -16,13 +16,14 @@ only passive indicator and it is absent until the chord arrives.
 | Key | Action |
 | --- | --- |
 | `Ctrl+Space` | arm or disarm the layer |
-| `j` / `k` | move the row cursor down / up |
+| `j` / `k` | move the row cursor down / up in a column, or scroll the conversation one line down / up once the session owns the keys |
 | `Enter`, `o` | open the row under the cursor: a workspace or sub-workspace folds in place and the layer stays armed on it, anything else opens and the layer leaves |
-| `Space` | open the leap, the translucent index of every row |
+| `Space` | open the leap, the translucent index of every row, starting on the session you are in |
+| `i` | hand the keyboard to the message composer so you can type; `Esc` takes it back without leaving the layer |
 | `g g` | scroll the transcript to the newest turn |
 | `G` | jump to the oldest turn |
-| `d` / `u` | half-page down / up in the transcript |
-| `h` / `H`, `l` / `L` | move focus to the left or right column |
+| `d` / `u` or `Ctrl+d` / `Ctrl+u` | half-page down / up in the transcript |
+| `h` / `H` or `Ctrl+h`, `l` / `L` or `Ctrl+l` | move focus to the left or right column, closing the leap first if it is open |
 | `f` | open hint mode: every visible target gets a label, type its label to go there and leave the layer |
 | `?` | show the key list |
 | `Esc` | leave hint, help or leap mode; from normal mode, disarm the layer |
@@ -42,16 +43,75 @@ scrolls under it.
 
 While the layer is armed its mapped keys stay its own even with focus inside a
 text field or a contenteditable region, so `j`/`k` move the cursor rather than
-typing those letters into the field, and `Space` opens the leap rather than the
-field taking a space. Every unmapped key still reaches the field, and `Esc`
-leaves the layer so ordinary typing comes back in one keystroke. The pill says
-`text field has focus · Esc to type` in that state, and `f` still refuses to
-open hint mode there, so the label letters can never be typed into the field by
-accident. One consequence is deliberate: while the layer is armed you cannot
-type a space into the composer, so writing a message with the layer on means
-pressing `Esc` first and arming again afterwards. The alternative, letting one
-key mean the leap in an empty field and a space in a filled one, was rejected
-because the pill advertises `Space leap` in every state.
+typing those letters into the field. The way to write a message is `i`, which
+hands the keyboard to the composer on purpose: from that moment the layer maps
+nothing, so a typed `j` is the letter j and `Ctrl+u` stays the text field's own
+editing key. `Esc` takes the keyboard back and leaves the layer armed on the
+session, because reading the conversation is the obvious next thing; `j`/`k` then
+scroll it a line at a time instead of walking the sidebar. The pill says which
+state it is in, `composer · Esc gives the keys back` while typing and
+`session · j/k scroll · i to type` after the handover, so the same two keys
+never change meaning without saying so.
+
+`f` still refuses to open hint mode while a text field has focus, so the label
+letters can never be typed into the field by accident.
+
+## Columns, the region, and what `j`/`k` mean there
+
+The layer tracks one extra piece of state, the region: the left sidebar, the
+session in the middle, or the right column. It exists because the same two keys
+have to mean two things, walking a list in a column and reading a conversation in
+a session, and because the pill can then say which one it is.
+
+`j`/`k` walk the row cursor while the region is a column. Once the region is the
+session they scroll the transcript by 48 pixels a press, with no smooth
+animation, because a key you hold down should move at the speed you press it.
+`Ctrl+d` and `Ctrl+u` still page half a screen the way plain `d` and `u` do, so
+the pairs agree. `Ctrl+h` and `Ctrl+l` move the region to a column from anywhere,
+including from inside the leap, where they close the card on the way out rather
+than letting it keep swallowing the keys the column now needs. All four are read
+before the mode dispatch, which matters for one of them: `Ctrl+d` pages the
+transcript instead of reaching the leap's `d`, so a modified key can never delete
+a workspace or archive a session.
+
+Those four chords are safe to take. Every registered letter binding in every
+`dsh-client-ui-*` bundle that ships in the archive was read for this, and the
+whole set is the `Cmd` family: `Cmd+B`, `Cmd+Alt+B`, `Cmd+Shift+B`, `Cmd+T`,
+`Cmd+Alt+T`, `Cmd+P`, `Cmd+Alt+P`, `Cmd+O`, `Cmd+Alt+O` and `Cmd+Shift+O`. No
+client package registers a bare `Ctrl` chord at all, so `Ctrl+H`, `Ctrl+L`,
+`Ctrl+U` and `Ctrl+D` are free. `Ctrl+H` and `Ctrl+L` reach the layer at all
+because the handler tests for them before the guard that hands modified keys back
+to the app.
+
+Finding the columns is easier on one side than on the other. The right column
+ships a stable marker, `data-rightbar-col`, on `css.rightbarCol` in
+`dsh-client-ui-layout/src/client/AppFrame.tsx:61`. The left column ships nothing
+of its own, so the layer tries three containers in order — its own
+`data-vimnav-sidebar` attribute (which only the smoke test's fake uses), the
+sidebar's `data-sidebar-scrollport` on `SidebarRoot.tsx:416`, then `aside` and
+`nav` — and if none of them answers, it takes the first visible row that is not
+inside the right column. That fallback is a heuristic rather than a measurement,
+because `data-sidebar-scrollport` is only rendered while the sidebar panel is
+expanded (`data-sidebar-scrollport={wide ? '' : undefined}`), so a collapsed
+sidebar has to be handled by inference.
+
+The transcript is found by walking up from `data-vimnav-transcript`, which the
+smoke test's fake uses, or from the shipped `data-conversation-scroll` marker on
+`css.scrollBody` in
+`dsh-client-ui-conversation/src/client/skeleton/ConversationContent.tsx:204`,
+until an ancestor actually scrolls. The shipped attribute is tried first, since
+that is the element the app itself treats as the transcript: the conversation
+package's own README describes it as the first `[data-conversation-scroll]`
+element inside `body`, and `src/client/input/editor/view-binding.ts:92` already
+looks it up by `closest()`.
+
+The composer is a Lexical `contenteditable` that carries `data-composer-input`
+and `role="textbox"` on it, rendered at
+`dsh-client-ui-conversation/src/client/input/editor/ComposerContentEditable.tsx:48`.
+Nothing autofocuses it; the app calls `focus()` imperatively from
+`src/client/input/facade.ts:597`, `src/client/input/editor/view-binding.ts:77`
+and `src/client/input/editor/runtime.ts:383`, which is why `i` asks the element
+for focus itself and treats a refusal as a message rather than an error.
 
 ## When Enter folds instead of opening
 
@@ -77,6 +137,12 @@ workspace, sub-workspace and session in the sidebar, flat, in reading order.
 The card takes the pointer while the layer behind it does not, so clicking a row
 travels there as well and the rest of the window stays clickable.
 
+The selection starts on the row you are already on, and with no row cursor yet
+that means the session the app has open, so the card never opens at the top of
+the tree and makes you walk back to where you were. The app marks that row
+itself: `aria-selected={selected}` on `data-row-key="session:${node.id}"` in
+`Rows.tsx:659`, where `selected` is `node.id === currentId` (`Rows.tsx:627`).
+
 | Key | Action |
 | --- | --- |
 | `j` / `k` | move the selection; the row cursor follows it, so the tree scrolls to the same row |
@@ -90,6 +156,7 @@ travels there as well and the rest of the window stays clickable.
 | `r` | rename the selected workspace or session, typing the new name into the card |
 | `a` | archive the selected session, or unarchive one that already is archived |
 | `i` / `o` | walk back / forward through the rows you opened, selecting each |
+| `Ctrl+h` / `Ctrl+l` | close the card and hand the keys to the left or right column |
 | `x` | close the leap, staying armed |
 | `Esc` | the filter first, then a pending mark or jump, then the card itself |
 
@@ -206,6 +273,15 @@ quotations are from the running window:
 The catalog for both slots accepts `id`, `order` and `label`, so the `name` field
 in the registrations only mirrors the shipped call sites.
 
+The DOM selectors the layer leans on were read out of the shipped bundles rather
+than inferred from a running window, and each one is quoted with its file and
+line under "Columns, the region, and what `j`/`k` mean there": the composer's
+`data-composer-input`, the transcript's `data-conversation-scroll`, the right
+column's `data-rightbar-col` and the sidebar's `data-sidebar-scrollport`. The
+claim that the four Ctrl chords are free is that same kind of reading: a scan of
+every `dsh-client-ui-*` package in the archive finds ten registered letter
+bindings, all of them `Cmd`-modified, and no `Ctrl`-only chord anywhere.
+
 Three rules come from the same source, and they are why `client.js` reads no
 other service:
 
@@ -242,10 +318,13 @@ rather than as a rule.
   this directory checks the module id, the injection list, the four slot
   registrations, the entry chord, the row cursor, workspace folding in place,
   hint labels, the leap with its filter, marks and history, the text-field
-  pass-through, `Esc` and the transcript scroll, the leap's delete, archive and
-  rename keys against fake services that record what they were handed, and it
-  renders each component once in every mode the leap card has, including the
-  pill's one-line translucent geometry and its absence while disarmed.
+  pass-through, `Esc` and the transcript scroll, the column chords and their
+  regions, the composer handover with `i` and `Esc`, one-line transcript
+  scrolling in the session, arming on the session the app marks open, the leap's
+  delete, archive and rename keys against fake services that record what they
+  were handed, and it renders each component once in every mode the leap card
+  has, including the pill's one-line translucent geometry and its absence while
+  disarmed.
 - `cordis.patch.yml` — the loader row. The row id is the loader key, so it must
   not change between installs.
 - `README.md` — this file, including the measurements above.
@@ -283,9 +362,25 @@ rows without one of those roles is invisible to `j` and `k` and absent from the
 leap until it is added to the selector list.
 
 Folding a workspace in place was confirmed in the running window on
-2026-12-17; the leap, the menu-button fix and the pill's move out of the composer
-dock are newer than the last restart and have not been used there yet, because
-the smoke test exercises the key handler and not the application.
+2026-12-17; the leap, the menu-button fix, the pill's move out of the composer
+dock and the column regions with the composer handover are newer than the last
+restart and have not been used there yet, because the smoke test exercises the
+key handler and not the application.
+
+The region model rests on one DOM signal read from the shipped sources, the
+`aria-selected` on the open session's row. If a future build marks the open
+session some other way, `j`/`k` keep working, but the leap opens at the top of
+the tree again, because nothing else in the window names the conversation on
+screen. The left column is the other soft spot: it has no marker of its own, so
+`Ctrl+h` falls back to "the first visible row outside the right column" whenever
+the sidebar's scrollport is absent, which it is while the sidebar panel is
+collapsed.
+
+Whether the composer accepts a programmatic focus from a plugin has not been seen
+live. The application focuses that same element imperatively from its own input
+facade, so the call should land, but the handover is the first thing worth
+checking on a real window: if `i` reports `the composer refused focus`, the
+element wants a real click before it will take keys.
 
 The delete, archive and rename keys talk to the app's services through
 `ctx.get`, which is a guess about how a client plugin may reach a service at
