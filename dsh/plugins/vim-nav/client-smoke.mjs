@@ -556,7 +556,7 @@ assert.ok(badge, 'the mode badge registers')
 // token and cost readouts are, so the mode sits beside them.
 assert.equal(badge.slot, 'conversation.composer.dock', 'the badge rides the composer dock')
 assert.equal(badge.options.order, 3, 'between the usage and cost readouts the app puts there')
-// The armed pill sits in the window overlay, not in the composer dock: the dock
+// The pill sits in the window overlay, not in the composer dock: the dock
 // is a one-row strip, and a wrapped legend there pushed the composer around.
 assert.equal(hud.slot, 'shell.overlay')
 assert.equal(hints.slot, 'shell.overlay')
@@ -569,50 +569,68 @@ assert.equal(styleNodes.length, 1, 'the layer inserts one style element')
 assert.equal(styleNodes[0].parentElement, body, 'and puts it in the document')
 assert.match(styleNodes[0].textContent, /\[data-vimnav-current\]/, 'carrying the cursor rule')
 
-const { state, arm, collectRows, collectHints, leapMatches, leapSelected, leapSelect } = plugin.__vimnav
+const { state, startLayer, suspend, collectRows, collectHints, leapMatches, leapSelected, leapSelect } =
+  plugin.__vimnav
 
-// The layer is inert until it is armed.
-let result = fireKey({ key: 'j', code: 'KeyJ' })
-assert.equal(result.prevented, false, 'a bare j is not stolen while the layer is off')
-assert.equal(state.armed, false)
-assert.equal(
-  hud.component({ useVimNavState: () => state }),
-  null,
-  'and no overlay is drawn until the entry chord',
-)
+// The layer runs the window from the moment it loads, in normal mode. There is no
+// chord to enter it, because a mode you arm and disarm around every action is a
+// mode you fight; the keys are the layer's until it is told otherwise.
+assert.equal(state.mode, 'normal', 'the layer starts in normal mode')
+assert.equal(state.suspended, false, 'and it is not suspended')
+assert.equal(state.region, 'left', 'with the keys in the sidebar')
 
-// Ctrl+Space arms it.
-result = fireKey({ key: ' ', code: 'Space', ctrlKey: true })
-assert.equal(result.prevented, true, 'the entry chord is consumed')
-assert.equal(state.armed, true, 'the entry chord arms the layer')
-
-// Rows are found, and j/k move the cursor over them. Arming parks the cursor on
-// the row the app marks as the open session, so the cursor starts where the user
-// is rather than at the top of the list, and the first j advances from there.
+// Rows are found, and j/k move the cursor over them. Starting parks the cursor on
+// the row the app marks as the open session, so the cursor is where the user is
+// rather than at the top of the list, and the first j advances from there.
 assert.equal(collectRows().length, 3, 'the sidebar rows are visible to the cursor')
-assert.ok(rowB.hasAttribute('data-vimnav-current'), 'arming parks the cursor on the open session')
-result = fireKey({ key: 'j', code: 'KeyJ' })
-assert.equal(result.prevented, true, 'j is consumed while armed')
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'the cursor starts on the open session')
+let result = fireKey({ key: 'j', code: 'KeyJ' })
+assert.equal(result.prevented, true, 'a bare j belongs to the layer from the start')
 assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'j moves the cursor to the next row')
 fireKey({ key: 'k', code: 'KeyK' })
 assert.ok(rowB.hasAttribute('data-vimnav-current'), 'k moves it back up')
 fireKey({ key: 'k', code: 'KeyK' })
 assert.ok(rowA.hasAttribute('data-vimnav-current'), 'and a second k reaches the row above')
 
-// Enter opens whatever the cursor is on, and the layer turns off with it: the
-// click is done, so an armed layer would only swallow the keys the opened view
-// expects next. The point of the menu button here is that it must not be
-// clicked: it is inside the row and it carries aria-expanded="false", and
-// reading that as "this row folds" opened the session's settings menu instead.
+// The entry chord is the panic switch now: one press hands the application every
+// mapped key, one press takes them back. It is the only way the layer is ever off.
+result = fireKey({ key: ' ', code: 'Space', ctrlKey: true })
+assert.equal(result.prevented, true, 'the chord is consumed going out')
+assert.equal(state.suspended, true, 'and suspends the layer')
+assert.equal(rowA.hasAttribute('data-vimnav-current'), false, 'which lets the cursor box go')
+result = fireKey({ key: 'j', code: 'KeyJ' })
+assert.equal(result.prevented, false, 'a suspended layer maps nothing')
+assert.equal(state.mode, 'normal', 'while the mode it returns to stays normal')
+result = fireKey({ key: ' ', code: 'Space', ctrlKey: true })
+assert.equal(result.prevented, true, 'the chord is consumed coming back')
+assert.equal(state.suspended, false, 'and the layer resumes')
+assert.equal(state.mode, 'normal', 'in normal mode')
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'with the cursor back on the open session')
+fireKey({ key: 'j', code: 'KeyJ' })
+assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'and the next j walks again')
+fireKey({ key: 'k', code: 'KeyK' })
+fireKey({ key: 'k', code: 'KeyK' })
+assert.ok(rowA.hasAttribute('data-vimnav-current'), 'k walks back up to the session row above')
+
+// Enter opens whatever the cursor is on, and the layer stays: a layer that turned
+// itself off on the key that opened a row would have to be entered again for the
+// next one, which is the thing this mode exists to avoid. What changes instead is
+// the region, because a session that has opened puts a conversation on the screen
+// and the keys follow the user there. The point of the menu button here is that it
+// must not be clicked: it is inside the row and it carries
+// aria-expanded="false", and reading that as "this row folds" opened the session's
+// settings menu instead.
 rowA.onEvent = null
 fireKey({ key: 'Enter', code: 'Enter' })
 assert.ok(rowA.dispatched.includes('click'), 'Enter clicks the row under the cursor')
 assert.deepEqual(menuButton.dispatched, [], 'and never the context-menu button inside it')
-assert.equal(state.armed, false, 'Enter leaves the layer once the row is open')
-assert.equal(rowA.hasAttribute('data-vimnav-current'), false, 'and clears the cursor box')
+assert.equal(state.suspended, false, 'the layer is still there after the row opens')
+assert.equal(state.mode, 'normal', 'in normal mode')
+assert.equal(state.region, 'session', 'and the keys have followed the session onto the screen')
+assert.ok(rowA.hasAttribute('data-vimnav-current'), 'with the cursor still on the row it opened')
 
-// f opens hint mode, and a label clicks its target and leaves the layer.
-arm()
+// f opens hint mode, and a label clicks its target. The layer stays in normal mode
+// behind it, so the next row is one keystroke away rather than a chord away.
 fireKey({ key: 'f', code: 'KeyF' })
 assert.equal(state.mode, 'hint', 'f opens hint mode')
 const hintCount = state.hints.length
@@ -621,51 +639,54 @@ const wanted = state.hints.find((hint) => hint.element === button)
 assert.ok(wanted, 'the send button gets a label')
 for (const character of wanted.label) fireKey({ key: character, code: `Key${character.toUpperCase()}` })
 assert.equal(state.mode, 'normal', 'picking a label leaves hint mode')
-assert.equal(state.armed, false, 'and the layer turns off once it has gone there')
+assert.equal(state.suspended, false, 'and the layer is still in place')
 assert.ok(clickLog.includes('click'), 'the label clicked its target')
 assert.equal(clickLog.filter((type) => type === 'click').length, 1, 'and clicked it once')
 
-// While armed the mapped keys stay the layer's even with the caret parked in the
-// composer, because normal mode is the point: the box keeps the focus, the caret
-// is hidden so nothing looks like a place to type, j/k navigate, and `f` opens
-// hint mode from here too, since a label letter can no longer land in the field.
+// Normal mode keeps the composer focused and the caret hidden: the box holds the
+// focus because that is what the mode stands in front of, the caret is hidden so
+// nothing looks like a place to type, j/k navigate, and `f` opens hint mode from
+// here too, since a label letter can no longer land in the field.
 document.activeElement = composer
-arm()
-assert.equal(state.mode, 'normal', 'arming with the composer focused stays in normal mode')
+startLayer()
+assert.equal(state.mode, 'normal', 'starting with the composer focused stays in normal mode')
 assert.equal(
   composer.getAttribute('data-vimnav-caret'),
   'hidden',
   'and hides the caret rather than blurring the box',
 )
 result = fireKey({ key: 'j', code: 'KeyJ', target: composer })
-assert.equal(result.prevented, true, 'an armed j navigates instead of typing into the field')
+assert.equal(result.prevented, true, 'a normal-mode j navigates instead of typing into the field')
 result = fireKey({ key: 'x', code: 'KeyX', target: composer })
 assert.equal(result.prevented, true, 'and an unmapped letter is not typed into it either')
 fireKey({ key: 'f', code: 'KeyF', target: composer })
 assert.equal(state.mode, 'hint', 'f opens hint mode from the composer in normal mode')
-fireKey({ key: 'Escape', code: 'Escape' })
-assert.equal(state.mode, 'normal', 'and Esc backs out of it')
+result = fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(result.prevented, true, 'and Esc is consumed to back out of it')
+assert.equal(state.mode, 'normal', 'leaving normal mode')
 result = fireKey({ key: ' ', code: 'Space', target: composer })
-assert.equal(result.prevented, true, 'an armed Space is the leap, not a space typed into the field')
+assert.equal(result.prevented, true, 'Space is the leap, not a space typed into the field')
 assert.equal(state.mode, 'leap', 'because the pill advertises Space in every state')
 fireKey({ key: 'Escape', code: 'Escape' })
 assert.equal(state.mode, 'normal', 'and one Esc backs out of the leap')
-assert.equal(state.armed, true, 'with the layer still armed')
+assert.equal(state.suspended, false, 'with the layer still in place')
 document.activeElement = body
 
-document.activeElement = body
-
-// Esc leaves a mode, and only then disarms.
+// Esc in normal mode belongs to the application. The model picker, the stat
+// dialog, the context menu and the schedule menus all close on their own Esc, and
+// a layer that swallowed it would be a trap now that it is always on.
 fireKey({ key: 'f', code: 'KeyF' })
 assert.equal(state.mode, 'hint', 'f reopens hint mode')
-fireKey({ key: 'Escape', code: 'Escape' })
-assert.equal(state.mode, 'normal', 'the first Esc leaves hint mode')
-assert.equal(state.armed, true, 'and leaves the layer armed')
-fireKey({ key: 'Escape', code: 'Escape' })
-assert.equal(state.armed, false, 'Esc from normal mode disarms')
+result = fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(result.prevented, true, 'the first Esc leaves hint mode')
+assert.equal(state.mode, 'normal', 'and lands in normal mode')
+result = fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(result.prevented, false, 'a second Esc goes through to the application')
+assert.equal(state.suspended, false, 'which leaves the layer in place')
+assert.equal(state.mode, 'normal', 'still in normal mode')
 
 // The transcript keys scroll the scroller they found.
-arm()
+startLayer()
 transcript.scrollCalls.length = 0
 fireKey({ key: 'G', code: 'KeyG' })
 assert.ok(transcript.scrollCalls.length > 0, 'G scrolls the transcript')
@@ -678,20 +699,20 @@ assert.ok(
 
 // --- A workspace folds in place instead of ending the layer ---------------
 document.activeElement = body
-arm()
+startLayer()
 fireKey({ key: 'j', code: 'KeyJ' })
 assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'j walks the cursor onto the workspace row')
 rowWorkspace.dispatched.length = 0
 result = fireKey({ key: 'Enter', code: 'Enter' })
 assert.equal(result.prevented, true, 'Enter on a workspace is consumed')
-assert.equal(state.armed, true, 'and leaves the layer armed, because folding is not a destination')
+assert.equal(state.suspended, false, 'and leaves the layer in place, because folding is not a destination')
 assert.equal(state.mode, 'normal', 'the mode stays ordinary')
 assert.ok(rowWorkspace.dispatched.includes('click'), 'having clicked the row, which is its own toggle')
 assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'with the cursor still on that workspace')
 
 // --- The leap ------------------------------------------------------------
 result = fireKey({ key: ' ', code: 'Space' })
-assert.equal(result.prevented, true, 'Space opens the leap while armed')
+assert.equal(result.prevented, true, 'Space opens the leap while the layer is on')
 assert.equal(state.mode, 'leap', 'and the mode becomes the leap')
 assert.equal(state.leapTotal, 3, 'with every row in the tree in it')
 assert.equal(state.leapIndex, 2, 'opening on the row the cursor already occupies')
@@ -751,7 +772,7 @@ fireKey({ key: 'M', code: 'KeyM' })
 assert.equal(state.leapMarks.length, 0, 'M clears every mark')
 fireKey({ key: 'x', code: 'KeyX' })
 assert.equal(state.mode, 'normal', 'x closes the leap')
-assert.equal(state.armed, true, 'leaving the layer armed, as Escape does')
+assert.equal(state.suspended, false, 'leaving the layer in place, as Escape does')
 
 // --- Acting on a row: delete, archive and rename -------------------------
 // The leap writes through the same services the app's own row menu calls, so
@@ -891,12 +912,20 @@ assert.equal(state.mode, 'normal', 'the leap closes again after the actions')
 
 // Every registered component renders without throwing, in hint mode so the
 // label layer actually draws instead of returning null.
-arm()
+startLayer()
 fireKey({ key: 'f', code: 'KeyF' })
-// The pill is the only passive indicator while armed, and it must stay on one
-// translucent line instead of wrapping under the composer.
-const pill = hud.component({ useVimNavState: () => state })
-assert.equal(pill.props['data-vimnav-ui'], 'hud', 'the armed pill draws itself')
+// The pill is the flash that says what just happened while a screen is open: in
+// a quiet normal mode it draws nothing at all, and when it does draw it must stay
+// on one translucent line instead of wrapping under the composer. The component
+// reads the module state rather than its props, and the flash timer cannot run
+// under this stub, so the quiet case is the real normal mode and the drawn case is
+// the hint screen the block above opened.
+startLayer()
+assert.equal(state.mode, 'normal', 'the quiet mode is normal')
+assert.equal(hud.component({}), null, 'a quiet normal mode draws no pill')
+fireKey({ key: 'f', code: 'KeyF' })
+const pill = hud.component({})
+assert.equal(pill.props['data-vimnav-ui'], 'hud', 'an open mode draws the pill')
 assert.equal(pill.props.style.position, 'fixed', 'inside a fixed full-window wrapper')
 assert.equal(pill.props.style.inset, 0, 'that covers the window')
 // The wrapper is a plain div, so walk the tree rather than collecting only the
@@ -987,14 +1016,14 @@ const rowRight = new FakeElement('div', { role: 'treeitem', 'data-row-key': 'ses
 rowRight.textContent = 'inspector row'
 rightbar.appendChild(rowRight)
 
-// The block above leaves the layer armed with a cursor of its own, and arming
-// again keeps that cursor. Escape until it is off, so this block really does
-// start from nothing.
-for (let i = 0; i < 4 && state.armed; i += 1) fireKey({ key: 'Escape', code: 'Escape' })
-assert.equal(state.armed, false, 'the block starts from a clean, disarmed layer')
-
-arm()
-assert.ok(rowB.hasAttribute('data-vimnav-current'), 'arming starts on the session the app marks open')
+// The block above leaves the layer in place with a cursor of its own, and
+// starting again keeps that cursor. Suspend it and start once more, so this block
+// really does begin at the beginning rather than wherever the last one stopped.
+suspend('test')
+assert.equal(state.suspended, true, 'the layer can be suspended from anywhere')
+startLayer()
+assert.equal(state.suspended, false, 'and starting again resumes it')
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'starting puts the cursor on the session the app marks open')
 assert.equal(state.region, 'left', 'and the left sidebar owns the keys')
 
 // And Space lands the leap on that row, so the card opens on the session you are
@@ -1004,7 +1033,7 @@ assert.equal(state.mode, 'leap', 'Space opens the leap')
 assert.equal(leapSelected().element, rowB, 'which starts on the session the app marks open')
 fireKey({ key: 'Escape', code: 'Escape' })
 assert.equal(state.mode, 'normal', 'Esc closes the leap')
-assert.equal(state.armed, true, 'leaving the layer armed')
+assert.equal(state.suspended, false, 'leaving the layer in place')
 assert.ok(rowB.hasAttribute('data-vimnav-current'), 'with the cursor where it was')
 
 // Ctrl-l and Ctrl-h move the cursor into a column. The app binds neither chord,
@@ -1081,12 +1110,12 @@ result = fireKey({ key: 'u', code: 'KeyU', ctrlKey: true, target: composer })
 assert.equal(result.prevented, false, 'and Ctrl-u stays with the composer too')
 
 // Esc walks the ladder backwards, one step per press: insert, then normal, then
-// off. Normal mode keeps the composer focused, because a box that stays focused
-// with no caret is exactly what normal mode means here.
+// the application's own. Normal mode keeps the composer focused, because a box
+// that stays focused with no caret is exactly what normal mode means here.
 result = fireKey({ key: 'Escape', code: 'Escape', target: composer })
 assert.equal(result.prevented, true, 'Esc is consumed')
 assert.equal(state.mode, 'normal', 'and returns to normal mode')
-assert.equal(state.armed, true, 'leaving the layer armed')
+assert.equal(state.suspended, false, 'leaving the layer in place')
 assert.equal(state.region, 'session', 'on the session')
 assert.equal(composer.focused, true, 'with the composer still focused')
 assert.equal(composer.getAttribute('data-vimnav-caret'), 'hidden', 'and the caret hidden')
@@ -1130,8 +1159,9 @@ result = fireKey({ key: 'j', code: 'KeyJ' })
 assert.equal(result.prevented, true, 'j is still consumed')
 assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'and moves the row cursor instead of scrolling')
 
-fireKey({ key: 'Escape', code: 'Escape' })
-assert.equal(state.armed, false, 'the block ends with the layer off')
+result = fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(result.prevented, false, 'a normal-mode Esc goes to the application')
+assert.equal(state.suspended, false, 'and the block ends with the layer still running')
 
 // --- The layer follows you into the conversation ---------------------------
 // A conversation is on screen when the centre column marks itself, which the app
@@ -1141,8 +1171,8 @@ assert.equal(state.armed, false, 'the block ends with the layer off')
 // region exists at all; `h` is how the list gets them back.
 const conversation = add('div', { 'data-conversation-session': 'session:b' })
 document.activeElement = body
-arm()
-assert.equal(state.region, 'session', 'arming with a conversation on screen puts the keys on the session')
+startLayer()
+assert.equal(state.region, 'session', 'starting with a conversation on screen puts the keys on the session')
 assert.ok(rowB.hasAttribute('data-vimnav-current'), 'and the cursor still starts on the open session')
 transcript.scrollCalls.length = 0
 result = fireKey({ key: 'j', code: 'KeyJ' })
@@ -1157,19 +1187,24 @@ assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'where j walks rows 
 // Arming from a tree row keeps the keys in the sidebar, because that is where
 // the user already was.
 document.activeElement = rowB
-arm()
-assert.equal(state.region, 'left', 'arming from a tree row keeps the keys in the list')
+startLayer()
+assert.equal(state.region, 'left', 'starting from a tree row keeps the keys in the list')
 document.activeElement = body
 fireKey({ key: 'Escape', code: 'Escape' })
 
 // --- A click into a field is a request to type ------------------------------
-// The layer follows the focus into insert mode, so the first letters of a message
-// are not eaten while normal mode holds the keys.
+// The layer follows a click into insert mode, so the first letters of a message
+// are not eaten while normal mode holds the keys, but it follows the pointer
+// rather than the focus: once the event is `focusin`, a click and the
+// application refocusing the composer look identical, and reading the second as a
+// request to type would flip the mode under `C-j` and after every re-render.
 document.activeElement = body
-arm()
-assert.equal(state.mode, 'normal', 'the layer arms in normal mode')
-document.activeElement = composer
+startLayer()
+assert.equal(state.mode, 'normal', 'the layer starts in normal mode')
 fireDocument('focusin', composer)
+assert.equal(state.mode, 'normal', 'the app focusing the box does not turn on insert mode')
+document.activeElement = composer
+fireDocument('pointerdown', composer)
 assert.equal(state.mode, 'insert', 'a click into the composer switches to insert')
 assert.equal(composer.hasAttribute('data-vimnav-caret'), false, 'with the caret back')
 assert.equal(composer.getAttribute('data-vimnav-focus'), 'composer', 'and the marker on the input box')
@@ -1187,6 +1222,9 @@ assert.equal(composer.getAttribute('data-vimnav-caret'), 'hidden', 'and the care
 // Ctrl-h puts the keys in the list, where `i` is the app's own New Session button
 // rather than the composer handover it is inside a conversation.
 const { workspaceIdOfRow } = plugin.__vimnav
+// The block below moves a row out of the sidebar, so it needs the sidebar element
+// and the conversation column by name.
+const conversationColumn = conversation
 assert.equal(workspaceIdOfRow(rowWorkspace), 'w1', 'a workspace row names its own workspace')
 assert.equal(workspaceIdOfRow(rowB), null, 'and a session row names none, so the app inherits one')
 fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
@@ -1210,17 +1248,47 @@ calls.started.length = 0
 fireKey({ key: 'i', code: 'KeyI' })
 assert.equal(calls.started.at(-1).workspaceId, 'w1', 'and i names the workspace the cursor is in')
 
+// `i` refuses when the cursor is not a row in the list: a cursor left somewhere in
+// the conversation would otherwise open a session in whichever workspace the app
+// happened to be in, which is a session nobody asked for.
+assert.equal(rowWorkspace.hasAttribute('data-vimnav-current'), true, 'the cursor is on the workspace row')
+conversation.appendChild(rowWorkspace)
+calls.started.length = 0
+fireKey({ key: 'i', code: 'KeyI' })
+assert.equal(calls.started.length, 0, 'i makes no session when the cursor is outside the list')
+assert.match(state.lastAction, /needs a row in the list/, 'and says why instead of guessing a workspace')
+sidebar.appendChild(rowWorkspace)
+
+// `i` also refuses to steal the focus from a field the application opened: the
+// field that already has the focus keeps it and the mode becomes insert, so the
+// caret comes back where the user is looking rather than in a composer behind a
+// dialog nobody can type into.
+plugin.__vimnav.focusTranscript()
+assert.equal(state.region, 'session', 'the keys are on the session')
+const dialogField = new FakeElement('textarea', {})
+dialogField.textContent = ''
+document.activeElement = dialogField
+fireKey({ key: 'i', code: 'KeyI' })
+assert.equal(state.mode, 'insert', 'i turns on insert mode for the field that has the focus')
+assert.equal(document.activeElement, dialogField, 'and leaves the focus where it was')
+assert.equal(composer.hasAttribute('data-vimnav-caret'), false, 'with the composer caret released')
+result = fireKey({ key: 'Escape', code: 'Escape', target: dialogField })
+assert.equal(state.mode, 'normal', 'Esc returns to normal for that field as well')
+assert.equal(document.activeElement, dialogField, 'still without moving the focus')
+document.activeElement = body
+
 // --- The mode badge --------------------------------------------------------
-// It renders the mode beside the app's own readouts while the layer is on, and
-// nothing at all while it is off.
-assert.equal(state.armed, true, 'the layer is still armed here')
+// It renders the mode beside the app's own readouts whenever the layer is
+// running, and says OFF while the layer is suspended, because a badge that
+// disappeared would leave no way to tell a suspended layer from a broken one.
+assert.equal(state.suspended, false, 'the layer is still running here')
 const badgeTree = plugin.__vimnav.ModeBadge()
 const badgeText = JSON.stringify(badgeTree)
 assert.match(badgeText, /NORMAL/, 'the badge names the mode')
 assert.match(badgeText, /data-vimnav-ui/, "and is marked as the layer's own chrome")
-fireKey({ key: 'Escape', code: 'Escape' })
-assert.equal(state.armed, false, 'the badge block ends with the layer off')
-assert.equal(plugin.__vimnav.ModeBadge(), null, 'and no badge is drawn while it is off')
+suspend('test')
+assert.equal(state.suspended, true, 'the layer can be suspended here')
+assert.match(JSON.stringify(plugin.__vimnav.ModeBadge()), /OFF/, 'and the badge says so')
 
 body.children.splice(body.children.indexOf(conversation), 1)
 conversation.parentElement = null
@@ -1232,18 +1300,18 @@ for (const entry of [hud, hints, help]) {
   for (const node of nodes) node.type(node.props)
   rendered.push(entry.options.id)
 }
-fireKey({ key: 'Escape', code: 'Escape' })
-fireKey({ key: 'Escape', code: 'Escape' })
-assert.equal(state.armed, false, 'the layer ends the test disarmed')
+suspend('test')
+assert.equal(state.suspended, true, 'the layer ends the test suspended, which is its only off')
 
 assert.equal(state.ready, true, 'the layer reports itself ready')
 
 console.log('client.js smoke test passed: module id, injection, hud/hint/help/leap overlay registration,')
-console.log('the mode badge in the composer dock and its absence while disarmed,')
-console.log('the one-line translucent armed pill and its absence while disarmed,')
-console.log('cursor rule in the document, entry chord, row cursor, workspace folding in place,')
+console.log('the mode badge in the composer dock and its OFF reading while suspended,')
+console.log('the one-line translucent pill and its absence in a quiet normal mode,')
+console.log('cursor rule in the document, always-on normal mode, row cursor, workspace folding in place,')
 console.log('Enter and label leaving the layer, the leap with filter, marks and history,')
 console.log('columns and their Ctrl chords, normal and insert modes with the caret hidden in normal,')
+console.log('the two places i refuses to guess: a cursor outside the list, a field the app opened,')
 console.log('Ctrl-j/Ctrl-k between the input box and the messages, a click into a field becoming insert,')
 console.log('i making a session in the sidebar, session j/k scrolling,')
 console.log('the region following the user into a conversation, Esc stepping insert to normal to off,')
