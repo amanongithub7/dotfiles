@@ -2880,8 +2880,27 @@ window.__ModuleLoader__.load({
           : view.region === 'session'
             ? `the keys go to the ${view.focus === 'transcript' ? 'messages' : 'input box'} · i types`
             : `the keys go to the ${view.region === 'right' ? 'right' : 'left'} sidebar · i makes a session`
-      const brand = 'var(--dsw-alias-brand-primary, #4c8dff)'
-      const accent = view.suspended ? 'currentColor' : view.mode === 'insert' ? brand : 'currentColor'
+      // Three readings, three theme tokens, so the badge keeps its contrast on either
+      // background without the layer knowing which theme is up. Insert is the app's
+      // brand accent, which is the blue the caret's mode already reads in; normal is
+      // its warning amber, pulled toward the theme's own text colour because the theme
+      // authors that amber once for both themes and #f59e0b on a light background is
+      // about 2:1 against white — the mix darkens it there and lightens it on a dark
+      // background, so one declaration stays readable in both. At 65% it lands on
+      // #9c6926 in the light theme (4.7:1 on the #fff base) and #f9c07d in the dark one
+      // (11.1:1 on #151517), which is readable and still visibly amber in both. Off is
+      // the secondary
+      // label grey, which is the theme's legible grey, unlike its disabled-chrome
+      // `state-idle-primary`, which is a light grey on a light theme by design.
+      const insertAccent = 'var(--dsw-alias-brand-primary, #4c8dff)'
+      const normalAccent =
+        'color-mix(in oklab, var(--dsw-alias-state-warn-primary, #f59e0b) 65%, var(--dsw-alias-label-primary, #eaeaea))'
+      const offAccent = 'var(--dsw-alias-label-secondary, #8a8a8a)'
+      const accent = view.suspended
+        ? offAccent
+        : view.mode === 'insert'
+          ? insertAccent
+          : normalAccent
       return h(
         'span',
         {
@@ -2899,8 +2918,11 @@ window.__ModuleLoader__.load({
             letterSpacing: '0.08em',
             lineHeight: '16px',
             whiteSpace: 'nowrap',
-            opacity: view.suspended ? 0.45 : view.mode === 'insert' ? 1 : 0.7,
-            color: view.suspended ? 'inherit' : view.mode === 'insert' ? brand : 'inherit',
+            // Off is quieter than the two live readings, but not so faint that the
+            // word disappears: the colour already says grey, so the opacity only
+            // has to say asleep.
+            opacity: view.suspended ? 0.65 : 1,
+            color: accent,
             background: 'transparent',
           },
         },

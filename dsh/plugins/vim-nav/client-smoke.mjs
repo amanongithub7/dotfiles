@@ -1369,9 +1369,27 @@ const badgeTree = plugin.__vimnav.ModeBadge()
 const badgeText = JSON.stringify(badgeTree)
 assert.match(badgeText, /NORMAL/, 'the badge names the mode')
 assert.match(badgeText, /data-vimnav-ui/, "and is marked as the layer's own chrome")
+// The reading is carried by colour as well as by the word, and every colour is a
+// theme token rather than a fixed hex, so the badge keeps its contrast whichever
+// theme is up: normal is the amber mixed toward the theme's own text colour (the
+// theme authors that amber once for both themes, and #f59e0b is about 2:1 on white,
+// so the mix is what makes it readable there), insert is the brand accent, and off
+// is the grey the theme already uses for secondary text.
+assert.match(badgeText, /--dsw-alias-state-warn-primary/, 'normal mode reads in the amber accent')
+assert.match(badgeText, /--dsw-alias-label-primary/, 'pulled toward the theme text colour to stay legible on a light background')
+assert.match(badgeText, /65%/, 'at the ratio measured to clear 4.5:1 against the light theme background')
+assert.doesNotMatch(badgeText, /--dsw-alias-brand-primary/, 'and not in the insert blue')
+state.mode = 'insert'
+const insertBadge = JSON.stringify(plugin.__vimnav.ModeBadge())
+assert.match(insertBadge, /--dsw-alias-brand-primary/, 'insert reads in the brand accent')
+assert.doesNotMatch(insertBadge, /--dsw-alias-state-warn-primary/, 'which is not the normal amber')
+state.mode = 'normal'
 suspend('test')
 assert.equal(state.suspended, true, 'the layer can be suspended here')
-assert.match(JSON.stringify(plugin.__vimnav.ModeBadge()), /OFF/, 'and the badge says so')
+const offBadge = JSON.stringify(plugin.__vimnav.ModeBadge())
+assert.match(offBadge, /OFF/, 'and the badge says so')
+assert.match(offBadge, /--dsw-alias-label-secondary/, 'in the grey the theme uses for secondary text')
+assert.match(offBadge, /"opacity":0.65/, 'and quieter than a live reading, without losing the word')
 
 body.children.splice(body.children.indexOf(conversation), 1)
 conversation.parentElement = null

@@ -70,7 +70,18 @@ navigation.
 
 The two modes are stated in the badge and drawn in the window, because a hidden
 caret alone would be ambiguous. `NORMAL` and `INSERT` ride the row under the
-composer beside the token and cost readouts, and a ring marks the half of the
+composer beside the token and cost readouts, and each reading carries its own
+colour in both themes. Insert is the app's brand accent, the same blue the caret's
+mode already reads in. Normal is the theme's warning amber pulled toward that
+theme's own text colour, because the theme authors its amber once for both themes
+and `#f59e0b` is about 2:1 against a white background: at 65% the mix lands on
+`#9c6926` in the light theme, 4.7:1 against its `#fff` base, and `#f9c07d` in the
+dark one, 11.1:1 against `#151517`. Off is the theme's secondary label grey at
+0.65 opacity, which is greyish and still readable, unlike the theme's
+`state-idle-primary`, which is a light `#d4d4d4` on a light background by design
+and would drop the word to 1.5:1. Every colour is an alias token rather than a
+fixed hex, so whichever theme is active supplies the values and the layer never
+has to know which one is up. A ring marks the half of the
 session that has the keys: solid on the input box, dashed on the messages, drawn
 on the scrollport rather than on a turn because a turn is replaced with every
 streamed token. The pill at the top of the window is not a standing label any more:
