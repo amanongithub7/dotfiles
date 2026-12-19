@@ -28,13 +28,15 @@ the way.
 | `j` / `k` | move the row cursor down / up in a column, or scroll the conversation one line down / up while the region is the session |
 | `Ctrl+j` | bring the keys back down to the input box — in normal mode, so the caret stays hidden |
 | `Ctrl+k` | move the keys up from the input box to the messages above it |
-| `Enter`, `o` | open the row under the cursor: a workspace or sub-workspace folds in place and the keys stay in the list, a session opens and the keys follow it onto the screen |
+| `Ctrl+h` / `Ctrl+l` | the window to the left / right: the list, the session, the other column. This is the only way the keys change window, because the three are Neovim windows rather than one surface |
+| `Enter`, `o` | open the row under the cursor: a workspace or sub-workspace folds in place and the keys stay in the list, a session opens and the keys follow it onto the screen with the cursor left on its row |
 | `Space` | open the leap, the translucent index of every row, starting on the session you are in |
-| `i` | in a session, start typing in the composer; in the sidebar, make a new session in the workspace of the selected row |
+| `i` | in a session, start typing in the composer or in whichever field already has the focus; in the sidebar, make a new session in the workspace of the selected row |
 | `g g` | scroll the transcript to the newest turn |
 | `G` | jump to the oldest turn |
 | `d` / `u` or `Ctrl+d` / `Ctrl+u` | half-page down / up in the transcript |
-| `h` / `H` or `Ctrl+h`, `l` / `L` or `Ctrl+l` | move focus to the left or right column, closing the leap first if it is open; this is also how the keys leave the conversation |
+| `h` / `l` | inside the current window only: the left and right columns fold the row under the cursor, and the session scrolls the transcript sideways. Neither leaves the window |
+| `H` / `L` | the same fold and sideways scroll, for the shift-hand pair |
 | `f` | open hint mode: every visible target gets a label, type its label to go there and stay in normal mode |
 | `?` | show the key list |
 | `Esc` | one step back: out of insert, hint, help or leap — and in normal mode it goes to the application, which closes its own popovers with it |
@@ -111,17 +113,30 @@ session in the middle, or the right column. It exists because the same two keys
 have to mean two things, walking a list in a column and reading a conversation in
 a session, and because the pill can then say which one it is.
 
+The three are treated as Neovim windows, and the rule that follows from that is
+the one this plugin settled on last: **within a window the plain keys act on it,
+and only `Ctrl+h` and `Ctrl+l` change window.** `j` and `k` walk rows in a column
+and scroll in the session; `h` and `l` fold the row under the cursor in a column
+and scroll the transcript sideways in the session, so the plain pair never moves
+the keys out of the window they are in. `Ctrl+h` and `Ctrl+l` walk left and right
+through the list, the session and the other column, skipping a window that is not
+on screen, and they publish `no window to the left` (or `right`) at the end.
+
 Where the region starts is a reading of the window rather than a fixed default.
 Starting with the focus on a tree row keeps the keys in the list, because the user
 was already walking it. Starting with the focus anywhere in the conversation
 column, the composer included, or with a conversation on screen and the focus
 nowhere in particular, puts the keys on the session. That order matters, because
 the common case — the app focuses the composer by itself — has to scroll the
-conversation rather than silently park the cursor on a sidebar row. `h` and `Ctrl+h` are the
-one-key way back to the list, and the pill names whichever region won. Coming back
-from a session they land on the row of the session that is open, so the list picks
-up where you are instead of at the top of it, and `j`/`k` walk sessions and
-workspaces from there. The one case that is not normal mode is a text field that
+conversation rather than silently park the cursor on a sidebar row. `Ctrl+h` is the
+one-key way back to the list, and the pill names whichever window won. Stepping
+into the session puts the cursor on the row of the session that is open, and
+stepping back into the list leaves it there, so the list picks up where you are
+instead of at the top of it, and `j`/`k` walk sessions and workspaces from there.
+The step is the same whether it came from `Enter` on that row or from `Ctrl+l`:
+opening a session and stepping right onto it both land the keys on the session
+with the cursor on its row, which is why `Ctrl+l` from the list takes two presses
+to reach the right column. The one case that is not normal mode is a text field that
 is not the composer: starting with a dialog input focused goes straight to insert
 mode, because taking the keys there would eat what the dialog is for, and `i` gives
 that field its caret back rather than pulling the focus into a composer behind the
@@ -133,9 +148,9 @@ in, which is a session nobody asked for.
 session they scroll the transcript by 48 pixels a press, with no smooth
 animation, because a key you hold down should move at the speed you press it.
 `Ctrl+d` and `Ctrl+u` still page half a screen the way plain `d` and `u` do, so
-the pairs agree. `Ctrl+h` and `Ctrl+l` move the region to a column from anywhere,
-including from inside the leap, where they close the card on the way out rather
-than letting it keep swallowing the keys the column now needs. All four are read
+the pairs agree. `Ctrl+h` and `Ctrl+l` change window from anywhere, including
+from inside the leap, where they close the card on the way out rather than
+letting it keep swallowing the keys the next window needs. All four are read
 before the mode dispatch, which matters for one of them: `Ctrl+d` pages the
 transcript instead of reaching the leap's `d`, so a modified key can never delete
 a workspace or archive a session.
@@ -147,7 +162,8 @@ whole set is the `Cmd` family: `Cmd+B`, `Cmd+Alt+B`, `Cmd+Shift+B`, `Cmd+T`,
 client package registers a bare `Ctrl` chord at all, so `Ctrl+H`, `Ctrl+L`,
 `Ctrl+U` and `Ctrl+D` are free. `Ctrl+H` and `Ctrl+L` reach the layer at all
 because the handler tests for them before the guard that hands modified keys back
-to the app. `Ctrl+J` and `Ctrl+K` are the same family and are bound the same way:
+to the app, and `Ctrl+H` is the one that has to, since the plain `H` is now a
+fold rather than a second way into the list. `Ctrl+J` and `Ctrl+K` are the same family and are bound the same way:
 they exist because a region is a layer concept rather than a DOM one, and moving
 real focus between the composer and the scroller is what keeps the application's
 own idea of the caret in step with the marker this plugin draws. `Ctrl+K` blurs
@@ -413,7 +429,8 @@ rather than as a rule.
   resuming, the row cursor, workspace folding in place, hint labels, the leap with
   its filter, marks and history, mapped keys winning over a focused text field,
   `Esc` released to the application in normal mode and consumed in every other
-  mode, the transcript scroll, the column chords and their regions, normal and
+  mode, the transcript scroll, the window chords and the plain keys that stay
+  inside one window, a row redrawn under the cursor, normal and
   insert modes with the caret hidden and the badge drawn and reading `OFF` while
   suspended, `Ctrl+j`/`Ctrl+k` between the input box and the messages, a
   `pointerdown` into a field becoming insert, `i` making a session in the sidebar,
@@ -480,6 +497,30 @@ frees up are the ones the old entry chord used to need: `Esc` closes the
 application's own popovers while the layer is on, and the badge under the composer
 is never absent, so a layer that is suspended cannot be mistaken for one that failed
 to load.
+
+The window rule followed on the same day, at the user's request: `Enter` on a
+session already left the keys on it, and `Ctrl+l` had to do the same, while plain
+`h` had to stop carrying the keys back to the list. The three regions are now
+windows, so `j`/`k`/`h`/`l` act on the window they are in — walking rows and
+folding them in a column, scrolling the transcript and moving it sideways in the
+session — and `Ctrl+h`/`Ctrl+l` are the only way the keys change window, skipping
+one that is not on screen and saying so when there is none in that direction.
+That change has not been seen in the live window either. It did turn up one real
+bug while the smoke test was being adapted: a row folded earlier left a
+remembered key behind (`state.followKey`) that kept steering the cursor, so
+`Ctrl+h` into the list landed on the open session and the next `j` jumped back to
+the folded row. Placing the cursor deliberately now retires that key, and the
+test walks the list on the session it landed on. Eight mutations of that code were
+each caught by a named assertion: the plain `h` leaving the window, `Ctrl+l`
+stepping past the session, `Ctrl-h` walking right, a placed cursor not retiring the
+fold key, entering a session leaving the cursor where the list was, the fold key
+being forgotten when a row opens or closes, and a window that is not on screen
+being landed on instead of skipped. Two of those are what the re-render test is
+for: it swaps the row node under the cursor for a fresh one, the way the app
+redraws a row it folds, and checks the cursor is still on it — which meant teaching
+the fake's `appendChild` to move a node out of its previous parent's child list,
+since without that a re-parented fixture stayed in two lists at once and two rows
+could carry the cursor marker.
 
 The region model rests on DOM signals read from the shipped sources: the
 conversation column's own `data-conversation-session`, `data-conversation-content`

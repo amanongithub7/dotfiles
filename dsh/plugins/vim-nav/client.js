@@ -448,6 +448,11 @@ window.__ModuleLoader__.load({
 
     function setCursor(element) {
       if (cursorElement === element) return
+      // Placing the cursor deliberately is what the remembered fold key was for, so
+      // it retires here. Without this a row folded earlier keeps steering the cursor:
+      // `C-h` into the list would land on the open session and the next `j` would
+      // jump back to the folded row instead of walking on from where the user is.
+      state.followKey = ''
       clearCursor()
       cursorElement = element
       if (element !== null && element !== undefined) {
@@ -747,7 +752,64 @@ window.__ModuleLoader__.load({
      * because that is what `j`/`k` read to decide whether they walk a list or
      * scroll the conversation.
      */
+    /**
+     * The windows the frame has, in the order they sit on screen: the left sidebar,
+     * the conversation, then the right column. Neovim's window model is the reason
+     * `C-h` and `C-l` exist as a pair: every other key stays inside the window the
+     * keys are in, and only those two chords change which window that is.
+     */
+    const WINDOW_ORDER = ['left', 'session', 'right']
+
+    /** Whether the frame is showing that window at all. */
+    function windowOpen(where) {
+      if (where === 'session') return sessionOpen()
+      if (where === 'right') return rightSidebarRoot() !== null
+      return leftSidebarRoot() !== null
+    }
+
+    /**
+     * `C-h` / `C-l`: the next window in that direction, skipping the ones the frame
+     * does not have. Left to right this is the list, the conversation and the other
+     * column, so `C-l` out of the list lands on the session being read instead of
+     * jumping over it to the right column.
+     */
+    function stepWindow(direction) {
+      let index = WINDOW_ORDER.indexOf(state.region)
+      if (index < 0) index = 1
+      for (let next = index + direction; next >= 0 && next < WINDOW_ORDER.length; next += direction) {
+        if (windowOpen(WINDOW_ORDER[next]) === false) continue
+        focusRegion(WINDOW_ORDER[next])
+        return
+      }
+      publish(`no window ${direction > 0 ? 'to the right' : 'to the left'}`)
+    }
+
+    /**
+     * The conversation's window. The caret stays out of the way, the marker lands on
+     * the box or on the messages, and the row of the session being read keeps the
+     * cursor so `C-h` returns to it. This is the state opening a row from the list
+     * leaves behind, which is what makes `C-l` out of that list the same move.
+     */
+    function focusSession() {
+      const from = state.region
+      const input = composerInput()
+      if (input !== null) focusQuietly(input)
+      state.region = 'session'
+      state.focus = 'composer'
+      setCaretHidden(true)
+      markFocusedElement()
+      if (from !== 'session') {
+        const row = currentSessionRow(collectRows())
+        if (row !== null) setCursor(row)
+      }
+      publish('session · normal — i types, j/k scroll, C-h and C-l move windows')
+    }
+
     function focusRegion(where) {
+      if (where === 'session') {
+        focusSession()
+        return
+      }
       const right = where === 'right'
       const name = right ? 'right sidebar' : 'left sidebar'
       const from = state.region
@@ -962,6 +1024,55 @@ window.__ModuleLoader__.load({
      * their scrollport rather than on a turn, because a turn is replaced on every
      * streamed token and a box around one would flicker.
      */
+    /**
+     * `h` / `l`: a move inside the window the keys are in, which is what Neovim's
+     * `h` and `l` are, and never a move between windows — that is `C-h` and `C-l`
+     * and nothing else. In a column the move is the fold under the cursor, `l`
+     * opening it and `h` closing it. In the session it is the transcript's sideways
+     * scroll, the only honest horizontal motion a conversation has.
+     */
+    function withinWindow(direction) {
+      if (state.region === 'session') {
+        const scroller = transcriptScroller()
+        const before = scroller.scrollLeft || 0
+        scroller.scrollBy({ left: direction * TRANSCRIPT_LINE, behavior: 'auto' })
+        const after = scroller.scrollLeft || 0
+        if (after === before) {
+          publish(`nothing to the ${direction > 0 ? 'right' : 'left'} here — C-h and C-l move windows`)
+        } else {
+          publish(direction > 0 ? 'sideways right' : 'sideways left')
+        }
+        return true
+      }
+      ensureCursor()
+      const row = cursorElement
+      if (row === null) {
+        publish('no row here')
+        return true
+      }
+      const label = labelOf(row) || describeElement(row)
+      const toggle = toggleOf(row)
+      const expanded = rowExpanded(row)
+      if (toggle === null || expanded === null) {
+        publish(`${label} does not fold — C-h and C-l move windows`)
+        return true
+      }
+      if (direction > 0 && expanded === false) {
+        state.followKey = rowKeyOf(row)
+        activate(toggle)
+        publish(`expanded ${label}`)
+        return true
+      }
+      if (direction < 0 && expanded === true) {
+        state.followKey = rowKeyOf(row)
+        activate(toggle)
+        publish(`collapsed ${label}`)
+        return true
+      }
+      publish(direction > 0 ? `${label} is already open` : `${label} is already closed`)
+      return true
+    }
+
     function markFocusedElement() {
       let target = null
       let kind = ''
@@ -1984,10 +2095,10 @@ window.__ModuleLoader__.load({
      */
     function handleControlKey(key) {
       if (key === 'h' || key === 'l') {
-        // From the leap this is the way out to a column: the card would
-        // otherwise keep swallowing the keys the column now needs.
+        // From the leap this is the way out to a window: the card would otherwise
+        // keep swallowing the keys the window now needs.
         if (state.mode === 'leap') closeLeap('leap closed — normal')
-        focusRegion(key === 'h' ? 'left' : 'right')
+        stepWindow(key === 'h' ? -1 : 1)
         return true
       }
       if (key === 'k') {
@@ -2181,16 +2292,16 @@ window.__ModuleLoader__.load({
           else publish('leap is off')
           return true
         case 'h':
-          focusRegion('left')
+          withinWindow(-1)
           return true
         case 'l':
-          focusRegion('right')
+          withinWindow(1)
           return true
         case 'H':
-          focusRegion('left')
+          withinWindow(-1)
           return true
         case 'L':
-          focusRegion('right')
+          withinWindow(1)
           return true
         case 'f':
           if (OPTIONS.hints) openHints()
@@ -2250,7 +2361,8 @@ window.__ModuleLoader__.load({
       ['Space', 'the leap: the whole tree as one translucent list'],
       ['g g / G', 'top / newest turn'],
       ['d / u or C-d / C-u', 'half page down / up'],
-      ['h / l or C-h / C-l', 'the left / right sidebar — and how the keys leave the session'],
+      ['h / l', 'inside the window: fold the row under the cursor, or scroll the transcript sideways'],
+      ['C-h / C-l', 'the window to the left / right — the list, the session, the other column'],
       ['f', 'type a label to go there, and the layer stays in normal mode'],
       ['?', 'this list'],
       ['Esc', 'one step back: insert to normal, or close the screen that is open'],
@@ -3056,9 +3168,14 @@ window.__ModuleLoader__.load({
         leapSelect,
         rowKeyOf,
         toggleOf,
+        ensureCursor,
+        setCursor,
         focusComposer,
         focusComposerNormal,
         focusTranscript,
+        focusSession,
+        stepWindow,
+        withinWindow,
         enterNormal,
         newSessionHere,
         workspaceIdOfRow,

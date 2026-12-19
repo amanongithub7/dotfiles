@@ -36,6 +36,7 @@ class FakeElement {
     this.listeners = new Map()
     this.textContent = ''
     this.scrollTop = 0
+    this.scrollLeft = 0
     this.scrollHeight = 1000
     this.clientHeight = 500
     this.scrollCalls = []
@@ -69,6 +70,14 @@ class FakeElement {
     return Object.prototype.hasOwnProperty.call(this.attributes, name)
   }
   appendChild(child) {
+    // A real appendChild moves the node: it leaves its previous parent's child list
+    // rather than appearing in two of them at once, which is what the fixtures rely
+    // on when a row is handed from one column to another.
+    if (child.parentElement !== null && child.parentElement !== this) {
+      const list = child.parentElement.children
+      const at = list.indexOf(child)
+      if (at >= 0) list.splice(at, 1)
+    }
     child.parentElement = this
     // A parent without a document must not erase the one the child was built
     // with: `add()` gives every fixture the real document, and blur needs it.
@@ -122,7 +131,10 @@ class FakeElement {
   }
   scrollBy(options) {
     this.scrollCalls.push(['by', options])
-    this.scrollTop += options.top
+    if (options.top !== undefined) this.scrollTop += options.top
+    // A real scroller cannot go past its own edge, and the layer's sideways message
+    // depends on that: clamped here so the fake behaves like the browser.
+    if (options.left !== undefined) this.scrollLeft = Math.max(0, this.scrollLeft + options.left)
   }
   dispatchEvent(event) {
     this.dispatched.push(event.type)
@@ -259,7 +271,10 @@ const rowWorkspace = new FakeElement('div', {
 })
 rowWorkspace.textContent = 'workspace climate runs'
 sidebar.appendChild(rowWorkspace)
-const transcript = add('main', { 'data-vimnav-transcript': '' })
+// The app's own conversation marker rides the same element, because `sessionOpen()`
+// and the window list both read it: without it the fake frame has no session window
+// for Ctrl-h and Ctrl-l to step into.
+const transcript = add('main', { 'data-vimnav-transcript': '', 'data-conversation-scroll': '' })
 transcript.scrollHeight = 2000
 transcript.clientHeight = 400
 const button = add('button', { 'aria-label': 'send' }, 'Send')
@@ -577,15 +592,24 @@ const { state, startLayer, suspend, collectRows, collectHints, leapMatches, leap
 // mode you fight; the keys are the layer's until it is told otherwise.
 assert.equal(state.mode, 'normal', 'the layer starts in normal mode')
 assert.equal(state.suspended, false, 'and it is not suspended')
-assert.equal(state.region, 'left', 'with the keys in the sidebar')
-
-// Rows are found, and j/k move the cursor over them. Starting parks the cursor on
-// the row the app marks as the open session, so the cursor is where the user is
-// rather than at the top of the list, and the first j advances from there.
-assert.equal(collectRows().length, 3, 'the sidebar rows are visible to the cursor')
-assert.ok(rowB.hasAttribute('data-vimnav-current'), 'the cursor starts on the open session')
+// The frame is showing a conversation and nothing holds the focus, so the keys start
+// on the session rather than in the list: j/k scroll what the user is reading, and
+// Ctrl-h is the way into the tree.
+assert.equal(state.region, 'session', 'with the keys on the conversation the frame is showing')
+transcript.scrollCalls.length = 0
 let result = fireKey({ key: 'j', code: 'KeyJ' })
 assert.equal(result.prevented, true, 'a bare j belongs to the layer from the start')
+assert.ok(transcript.scrollCalls.length > 0, 'and scrolls the conversation the keys are on')
+result = fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
+assert.equal(result.prevented, true, 'Ctrl-h is consumed')
+assert.equal(state.region, 'left', 'and moves the keys into the tree')
+
+// Rows are found, and j/k move the cursor over them. The cursor is parked on the row
+// the app marks as the open session, so it is where the user is rather than at the
+// top of the list, and the first j advances from there.
+assert.equal(collectRows().length, 3, 'the sidebar rows are visible to the cursor')
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'the cursor starts on the open session')
+result = fireKey({ key: 'j', code: 'KeyJ' })
 assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'j moves the cursor to the next row')
 fireKey({ key: 'k', code: 'KeyK' })
 assert.ok(rowB.hasAttribute('data-vimnav-current'), 'k moves it back up')
@@ -606,8 +630,10 @@ assert.equal(result.prevented, true, 'the chord is consumed coming back')
 assert.equal(state.suspended, false, 'and the layer resumes')
 assert.equal(state.mode, 'normal', 'in normal mode')
 assert.ok(rowB.hasAttribute('data-vimnav-current'), 'with the cursor back on the open session')
+fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
+assert.equal(state.region, 'left', 'and Ctrl-h puts the keys back in the tree')
 fireKey({ key: 'j', code: 'KeyJ' })
-assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'and the next j walks again')
+assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'where the next j walks again')
 fireKey({ key: 'k', code: 'KeyK' })
 fireKey({ key: 'k', code: 'KeyK' })
 assert.ok(rowA.hasAttribute('data-vimnav-current'), 'k walks back up to the session row above')
@@ -700,6 +726,7 @@ assert.ok(
 // --- A workspace folds in place instead of ending the layer ---------------
 document.activeElement = body
 startLayer()
+fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
 fireKey({ key: 'j', code: 'KeyJ' })
 assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'j walks the cursor onto the workspace row')
 rowWorkspace.dispatched.length = 0
@@ -1036,41 +1063,97 @@ assert.equal(state.mode, 'normal', 'Esc closes the leap')
 assert.equal(state.suspended, false, 'leaving the layer in place')
 assert.ok(rowB.hasAttribute('data-vimnav-current'), 'with the cursor where it was')
 
-// Ctrl-l and Ctrl-h move the cursor into a column. The app binds neither chord,
-// so nothing of its own stops working.
+// Ctrl-l and Ctrl-h step through the windows the way Neovim's do, in the order the
+// frame lays them out: the session first, then the right column, and back through
+// the session to the list. The app binds neither chord, so nothing its own stops
+// working.
+// The cursor is walked off the open session first, because stepping into the session
+// window has to put it back on the screen's own session, the way `Enter` on that row
+// does — the two ways into the middle window leave the same state behind.
+fireKey({ key: 'j', code: 'KeyJ' })
+assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'starting a press away from the open session')
 result = fireKey({ key: 'l', code: 'KeyL', ctrlKey: true })
 assert.equal(result.prevented, true, 'Ctrl-l is consumed')
-assert.equal(state.region, 'right', 'and the region becomes the right column')
+assert.equal(state.region, 'session', 'and steps out of the list into the session')
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'putting the cursor on the session being read')
+result = fireKey({ key: 'l', code: 'KeyL', ctrlKey: true })
+assert.equal(state.region, 'right', 'a second Ctrl-l steps on to the right column')
 assert.ok(rowRight.hasAttribute('data-vimnav-current'), 'with the cursor in it')
 result = fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
 assert.equal(result.prevented, true, 'Ctrl-h is consumed')
-assert.equal(state.region, 'left', 'and brings the region back to the left column')
-assert.ok(rowA.hasAttribute('data-vimnav-current'), 'on the first row of the sidebar')
+assert.equal(state.region, 'session', 'and steps back into the session first')
+result = fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
+assert.equal(state.region, 'left', 'a second Ctrl-h reaches the left column')
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'on the row of the session being read')
 
-// The app's left column has no marker of its own, and its scrollport exists only
-// while the panel is expanded, so the lookup has a fallback: the first row that
-// is not in the right column. Take the marker away and the fallback must hold.
+// A window the frame is not showing is stepped over rather than landed on: with the
+// left sidebar's marker gone, Ctrl-h from the session has nowhere to go and says so
+// instead of moving the keys into a column that is not on screen.
 sidebar.removeAttribute('data-vimnav-sidebar')
 fireKey({ key: 'l', code: 'KeyL', ctrlKey: true })
-assert.ok(rowRight.hasAttribute('data-vimnav-current'), 'Ctrl-l still reaches the right column')
+assert.equal(state.region, 'session', 'Ctrl-l comes back through the session')
+fireKey({ key: 'l', code: 'KeyL', ctrlKey: true })
+assert.ok(rowRight.hasAttribute('data-vimnav-current'), 'and out into the right column')
 fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
-assert.ok(rowA.hasAttribute('data-vimnav-current'), 'and Ctrl-h finds the sidebar without a marker')
+assert.equal(state.region, 'session', 'Ctrl-h returns to the session')
+result = fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
+assert.equal(result.prevented, true, 'and the next Ctrl-h is still consumed')
+assert.equal(state.region, 'session', 'while the keys stay where they are')
+assert.match(state.lastAction, /no window to the left/, 'because there is no window that way')
 sidebar.setAttribute('data-vimnav-sidebar', '')
+// The lookup inside the column still has its fallback, so with the sidebar back the
+// chord reaches the list and lands where the user is.
+fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
+assert.equal(state.region, 'left', 'with the sidebar back the keys reach the list')
+assert.ok(rowB.hasAttribute('data-vimnav-current'), 'on the row of the session being read')
+
+// `h` and `l` move inside the window rather than between windows, which is what
+// Neovim's `h` and `l` do: in a column it is the fold under the cursor, and the
+// chord that changes windows is Ctrl-h and Ctrl-l.
+rowWorkspace.onEvent = () => {
+  rowWorkspace.setAttribute(
+    'aria-expanded',
+    rowWorkspace.getAttribute('aria-expanded') === 'true' ? 'false' : 'true',
+  )
+}
+fireKey({ key: 'j', code: 'KeyJ' })
+assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'the cursor walks onto the workspace row')
+assert.equal(rowWorkspace.getAttribute('aria-expanded'), 'true', 'which is open')
+result = fireKey({ key: 'h', code: 'KeyH' })
+assert.equal(result.prevented, true, 'plain h belongs to the layer')
+assert.equal(rowWorkspace.getAttribute('aria-expanded'), 'false', 'and closes the row the cursor is on')
+assert.equal(state.region, 'left', 'without moving the keys to another window')
+fireKey({ key: 'l', code: 'KeyL' })
+assert.equal(rowWorkspace.getAttribute('aria-expanded'), 'true', 'and strict l opens it again')
+
+// In the session the same two keys stay inside the conversation, where the only
+// honest sideways motion is the transcript's own scroll.
+plugin.__vimnav.focusTranscript()
+assert.equal(state.region, 'session', 'the keys are on the session')
+const sidewaysStart = transcript.scrollLeft
+fireKey({ key: 'l', code: 'KeyL' })
+assert.equal(state.region, 'session', 'plain l does not leave the session')
+assert.equal(transcript.scrollLeft, sidewaysStart + 48, 'it scrolls the transcript sideways instead')
+fireKey({ key: 'h', code: 'KeyH' })
+assert.equal(transcript.scrollLeft, sidewaysStart, 'and plain h scrolls it back')
+fireKey({ key: 'h', code: 'KeyH' })
+assert.equal(state.region, 'session', 'while neither of them steps into the sidebar')
+assert.match(state.lastAction, /nothing to the left/, 'saying so rather than moving silently')
 
 // The leap swallows every key while it is open, so Ctrl-h and Ctrl-l have to
-// close it on their way out: a column cannot use keys the card is eating.
+// close it on their way out: a window cannot use keys the card is eating.
 fireKey({ key: ' ', code: 'Space' })
 assert.equal(state.mode, 'leap', 'Space opens the leap')
 result = fireKey({ key: 'l', code: 'KeyL', ctrlKey: true })
 assert.equal(state.mode, 'normal', 'Ctrl-l closes the leap')
-assert.equal(state.region, 'right', 'and lands in the right column')
+assert.equal(state.region, 'right', 'and lands in the next window along')
 
 // Normal mode is the rule rather than a special case: the keys are the layer's
 // while the caret stays out of the way. `i` is what starts typing, and in the
 // sidebar the same key makes a session instead, so the way back from a column is
 // Ctrl-j, which focuses the input box in normal mode.
 fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
-assert.equal(state.region, 'left', 'Ctrl-h comes back to the sidebar first')
+assert.equal(state.region, 'session', 'Ctrl-h comes back through the session first')
 document.activeElement = composer
 result = fireKey({ key: 'j', code: 'KeyJ', ctrlKey: true })
 assert.equal(result.prevented, true, 'Ctrl-j is consumed')
@@ -1149,11 +1232,11 @@ assert.deepEqual(
   'while Ctrl-u pages back up',
 )
 
-// Back to the sidebar with h, where j/k walk the rows again. The cursor lands on
-// the row of the session that is open, so the list picks up where the user is
-// rather than at the top of it.
-fireKey({ key: 'h', code: 'KeyH' })
-assert.equal(state.region, 'left', 'h returns the region to the sidebar')
+// Back to the sidebar with Ctrl-h, where j/k walk the rows again. The cursor lands
+// on the row of the session that is open, so the list picks up where the user is
+// rather than at the top of it, and plain h is left to the window it is in.
+fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
+assert.equal(state.region, 'left', 'Ctrl-h returns the region to the sidebar')
 assert.ok(rowB.hasAttribute('data-vimnav-current'), 'landing on the row of the session that is open')
 result = fireKey({ key: 'j', code: 'KeyJ' })
 assert.equal(result.prevented, true, 'j is still consumed')
@@ -1166,9 +1249,9 @@ assert.equal(state.suspended, false, 'and the block ends with the layer still ru
 // --- The layer follows you into the conversation ---------------------------
 // A conversation is on screen when the centre column marks itself, which the app
 // does with `data-conversation-session` and `data-conversation-scroll`
-// (`ConversationContent.tsx:197` and `:204`). Arming there has to land the keys
+// (`ConversationContent.tsx:197` and `:204`). Starting there has to land the keys
 // on the session, because `j`/`k` reading the conversation is the reason the
-// region exists at all; `h` is how the list gets them back.
+// region exists at all; Ctrl-h is how the list gets them back.
 const conversation = add('div', { 'data-conversation-session': 'session:b' })
 document.activeElement = body
 startLayer()
@@ -1178,14 +1261,14 @@ transcript.scrollCalls.length = 0
 result = fireKey({ key: 'j', code: 'KeyJ' })
 assert.equal(result.prevented, true, 'j is consumed')
 assert.ok(transcript.scrollCalls.length > 0, 'and scrolls the conversation instead of walking the sidebar')
-fireKey({ key: 'h', code: 'KeyH' })
-assert.equal(state.region, 'left', 'h hands the keys back to the list')
+fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
+assert.equal(state.region, 'left', 'Ctrl-h hands the keys back to the list')
 assert.ok(rowB.hasAttribute('data-vimnav-current'), 'putting the cursor on the session that is open')
 result = fireKey({ key: 'j', code: 'KeyJ' })
 assert.ok(rowWorkspace.hasAttribute('data-vimnav-current'), 'where j walks rows again rather than scrolling')
 
-// Arming from a tree row keeps the keys in the sidebar, because that is where
-// the user already was.
+// Starting from a tree row keeps the keys in the sidebar, because that is where the
+// user already was.
 document.activeElement = rowB
 startLayer()
 assert.equal(state.region, 'left', 'starting from a tree row keeps the keys in the list')
@@ -1293,6 +1376,52 @@ assert.match(JSON.stringify(plugin.__vimnav.ModeBadge()), /OFF/, 'and the badge 
 body.children.splice(body.children.indexOf(conversation), 1)
 conversation.parentElement = null
 
+/**
+ * The app re-renders the row it folds, so the node the cursor was sitting on is
+ * replaced. The plugin keeps the row's key rather than its node for exactly this,
+ * and the fake swaps the node the way React would: same attributes, same place in
+ * the parent, a new object.
+ */
+function reRenderRow(row) {
+  const parent = row.parentElement
+  const clone = new FakeElement(row.tagName.toLowerCase(), { ...row.attributes })
+  // The app builds the row from its own props, so the marker the layer writes
+  // imperatively onto a live node is not on the redrawn one; only the remembered key
+  // can put it back.
+  clone.removeAttribute('data-vimnav-current')
+  clone.ownerDocument = document
+  clone.parentElement = parent
+  parent.children[parent.children.indexOf(row)] = clone
+  return clone
+}
+
+// The row under the cursor is redrawn, and only the remembered key keeps the cursor
+// on it: with the node gone, everything else would drop the cursor to the top of the
+// tree on the next keystroke that re-reads the rows.
+startLayer()
+// Whatever the run above left behind, this block needs the layer on and in normal
+// mode, because `l` only folds from there.
+plugin.__vimnav.enterNormal('test')
+plugin.__vimnav.stepWindow(-1)
+assert.equal(state.region, 'left', 'and with the list as the window under the keys')
+plugin.__vimnav.setCursor(rowWorkspace)
+rowWorkspace.setAttribute('aria-expanded', 'false')
+const folded = fireKey({ key: 'l', code: 'KeyL' })
+assert.equal(folded.prevented, true, 'the plain pair folds the row the cursor is on')
+assert.equal(rowWorkspace.getAttribute('aria-expanded'), 'true', 'which opens that row')
+const redrawn = reRenderRow(rowWorkspace)
+plugin.__vimnav.ensureCursor()
+assert.ok(redrawn.hasAttribute('data-vimnav-current'), 'a re-rendered row keeps the cursor through its key')
+assert.equal(rowWorkspace.hasAttribute('data-vimnav-current'), false, 'and the node it replaced is let go')
+
+// Closing the row uses the same memory, so the redrawn row keeps the cursor that way
+// too: a fold is a fold in either direction.
+redrawn.setAttribute('aria-expanded', 'true')
+fireKey({ key: 'h', code: 'KeyH' })
+const closedAgain = reRenderRow(redrawn)
+plugin.__vimnav.ensureCursor()
+assert.ok(closedAgain.hasAttribute('data-vimnav-current'), 'and a collapsed row keeps it through its key as well')
+
 for (const entry of [hud, hints, help]) {
   const tree = entry.component({ useVimNavState: () => state })
   const nodes = []
@@ -1314,6 +1443,6 @@ console.log('columns and their Ctrl chords, normal and insert modes with the car
 console.log('the two places i refuses to guess: a cursor outside the list, a field the app opened,')
 console.log('Ctrl-j/Ctrl-k between the input box and the messages, a click into a field becoming insert,')
 console.log('i making a session in the sidebar, session j/k scrolling,')
-console.log('the region following the user into a conversation, Esc stepping insert to normal to off,')
+console.log('the keys following the user into a conversation, Esc stepping insert to normal to off,')
 console.log('mapped keys winning over a focused text field, Esc, transcript scroll,')
 console.log(`and component render (${rendered.join(', ')}, ${state.rowsLabel}).`)
