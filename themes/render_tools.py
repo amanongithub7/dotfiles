@@ -58,6 +58,19 @@ def load(name: str) -> dict:
         return tomllib.load(fh)
 
 
+# Per-tool role substitution: a template role on the left is emitted as the
+# target's role on the right. fzf is the only entry. folke paints fzf's finder
+# background with bg_dark, a panel slightly darker than the canvas, which reads
+# well on a dark theme where the step is tiny. Catppuccin's own fzf themes
+# paint it with the base colour instead (`bg:#EFF1F5` for latte, `#1E1E2E` for
+# mocha), and that is the better default here: fzf runs inside the terminal, so
+# a panel matching the terminal background reads as part of the theme rather
+# than as a box of a different colour.
+TOOL_ROLE_OVERRIDES = {
+    "fzf": {"bg_dark": "bg"},
+}
+
+
 def rgb(hexs: str) -> tuple[int, int, int]:
     h = hexs.lstrip("#")
     return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
@@ -79,15 +92,18 @@ def role_map(template: dict, target: dict) -> dict[str, str]:
     return out
 
 
-def remap_colour(hexs: str, template: dict, target: dict, cache: dict) -> str:
+def remap_colour(hexs: str, template: dict, target: dict, cache: dict,
+                 overrides: dict | None = None) -> str:
     key = hexs.lower()
     if key in cache:
         return cache[key]
+    overrides = overrides or {}
 
     # Exact role match first.
     for k in ROLE_KEYS:
         if k in template and template[k].lower() == key:
-            cache[key] = target.get(k, hexs)
+            dst = overrides.get(k, k)
+            cache[key] = target.get(dst, hexs)
             return cache[key]
 
     # Otherwise the nearest palette role -- the colour is a blend of roles.
@@ -102,15 +118,17 @@ def remap_colour(hexs: str, template: dict, target: dict, cache: dict) -> str:
     return cache[key]
 
 
-def render(text: str, template: dict, target: dict) -> str:
+def render(text: str, template: dict, target: dict,
+           overrides: dict | None = None) -> str:
     cache: dict[str, str] = {}
 
     def sub_hex(m):
-        return remap_colour(m.group(0), template, target, cache)
+        return remap_colour(m.group(0), template, target, cache, overrides)
 
     def sub_rgb(m):
         r, g, b = (int(m.group(i)) for i in (2, 4, 6))
-        new = remap_colour(f"#{r:02x}{g:02x}{b:02x}", template, target, cache)
+        new = remap_colour(f"#{r:02x}{g:02x}{b:02x}", template, target, cache,
+                           overrides)
         nr, ng, nb = rgb(new)
         # preserve the author's separators and the alpha further along the line
         return f"{m.group(1)}{nr}{m.group(3)}{ng}{m.group(5)}{nb}"
@@ -217,7 +235,8 @@ def main() -> int:
     for flav, tool, pal, tmpl, dest in pairs:
         if not tmpl.exists():
             continue
-        text = render(tmpl.read_text(), template_pal, pal)
+        text = render(tmpl.read_text(), template_pal, pal,
+                      TOOL_ROLE_OVERRIDES.get(tool, {}))
 
         if tool == "bat":
             # bat keys themes off this string; without the patch every flavour

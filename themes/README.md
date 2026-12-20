@@ -165,6 +165,27 @@ compare it against whatever the family publishes for that surface. One that
 matches within a unit or two per channel is right; one that differs by a visible
 amount is the sign that an sRGB blend is standing in for a lightness step.
 
+### fzf takes colours only, and paints its panel with the canvas
+
+The flavour's fzf file is read for its `--color=` tokens alone. Its layout flags
+(`--layout=reverse`, `--border=none`, `--info=inline-right`, `--ansi`,
+`--highlight-line`) are deliberately dropped, because they are folke's opinions
+and sourcing them appended a second copy of every flag on top of the settings
+written in `.zshrc`, where the later value wins -- so the theme's
+`--border=none` was silently replacing the user's `--border`. Those flags are
+also absolute in `.zshrc` rather than appended to the inherited
+`$FZF_DEFAULT_OPTS`, since that variable is exported and appending to it
+stacked another copy in every nested shell.
+
+`bg` and `gutter` are additionally remapped from `bg_dark` to `bg` through
+`TOOL_ROLE_OVERRIDES` in `render_tools.py`, so the finder's background is the
+terminal canvas rather than a panel a shade darker than it. That is what
+upstream does for the families that publish an fzf theme of their own
+(Catppuccin's latte is `bg:#EFF1F5`, its mocha `#1E1E2E`), and it is what makes
+fzf read as part of the theme instead of as a box of a different colour.
+TokyoNight is unaffected: its files are folke's vendored originals, and only
+their `--color=` tokens are taken.
+
 ## Neovim
 
 Neovim is the one tool here that does not read a generated artifact. It loads a
