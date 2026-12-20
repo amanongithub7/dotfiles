@@ -66,3 +66,32 @@ throttled to once every five seconds, and it now runs whether the mode is pinned
 or `auto`; only the appearance half stays behind an `auto` test, because that is
 the half that forks `defaults`.
 
+## Applying a flavour and pushing it to the tools are separate steps
+
+`_tn_apply` only exports the environment for the shell it runs in and records the
+resolved flavour, so it writes no tool files. Everything that writes a file or
+restarts a process — gitui, lazygit, yazi, Zotero, the TUI, the prompt and the
+borders — lives in `_tn_propagate`, and that has to run once per flavour change
+rather than once per shell, because restarting the borders on every shell start
+would be absurd.
+
+That split left a hole. The appearance can flip while a full-screen program holds
+the terminal, and `precmd` never runs, so no shell observes the change; the next
+shell to start then calls `_tn_apply`, which updates `resolved`, and the tools stay
+on the previous flavour indefinitely. That is how `lazygit/config.yml` and
+`gitui/theme.ron` came to sit on `tokyonight-storm` all morning on 2026-12-20 while
+the laptop was in light mode and `resolved` already said `catppuccin-latte`.
+
+The repair is the `propagated` state file. `_tn_propagate` records the flavour it
+pushed, and `_tn_sync_needed` compares that against the flavour this shell resolved.
+The bootstrap, and the `_tn_precmd` branch that follows another shell's switch, both
+run `_tn_propagate` only when the comparison says the tools are behind. A flip
+nobody saw is therefore repaired by the next shell that starts, while the second,
+third and fourth shells to run find a fresh marker and do nothing.
+
+Two caveats are worth knowing. `lazygit` and `gitui` read their configuration only
+at start-up, so repairing the file does not repaint an instance that is already
+open and those two need a restart to show the new flavour. And `theme status`
+reports the slot state rather than what the tools have actually been pushed, so
+`~/.local/state/theme/propagated` is the file to read when the two disagree.
+
