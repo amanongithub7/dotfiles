@@ -188,6 +188,13 @@ row that disappears altogether falls back inside the window it was in, so a lost
 still cannot move the keys into another column. `state.followKey` is the same idea
 for the narrower case of a row the layer itself redrew by folding it.
 
+The cursor's outline is drawn only while a column has the keys. The marker itself
+stays on its row even in the session, because that is where `Ctrl+h` has to land,
+so the drawing is scoped to the two columns by an attribute on the document body
+that names the region. Without that scoping both rings appeared at once, one on a
+list row and one around the focused half, and the window that would actually
+answer `j` and `k` could no longer be told from the screen.
+
 The one case that is not normal mode is a text field that
 is not the composer: starting with a dialog input focused goes straight to insert
 mode, because taking the keys there would eat what the dialog is for, and `i` gives

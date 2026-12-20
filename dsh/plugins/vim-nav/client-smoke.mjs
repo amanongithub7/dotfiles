@@ -190,31 +190,20 @@ function matches(element, parts) {
     if (part === 'a[href]' && element.tagName === 'A' && element.hasAttribute('href')) return true
     if (part === 'li[class]' && element.tagName === 'LI' && element.hasAttribute('class')) return true
     if (part === 'summary' && element.tagName === 'SUMMARY') return true
-    const roleMatch = /^\[role="([^"]+)"\]$/.exec(part)
-    if (roleMatch && element.getAttribute('role') === roleMatch[1]) return true
-    if (part === '[onclick]' && element.hasAttribute('onclick')) return true
-    if (part === '[data-vimnav-hint]' && element.hasAttribute('data-vimnav-hint')) return true
-    if (part === '[data-vimnav-row]' && element.hasAttribute('data-vimnav-row')) return true
-    if (part === '[aria-expanded]' && element.hasAttribute('aria-expanded')) return true
-    if (part === '[data-vimnav-transcript]' && element.hasAttribute('data-vimnav-transcript')) return true
-    // The sidebar fixture has always carried this attribute; the fake simply
-    // never learned the selector, so a lookup for the left column found nothing.
-    if (part === '[data-vimnav-sidebar]' && element.hasAttribute('data-vimnav-sidebar')) return true
-    if (part === '[data-vimnav-sidebar-right]' && element.hasAttribute('data-vimnav-sidebar-right')) return true
-    if (part === '[data-composer-input]' && element.hasAttribute('data-composer-input')) return true
-    if (part === '[data-rightbar-col]' && element.hasAttribute('data-rightbar-col')) return true
-    if (part === '[data-sidebar-scrollport]' && element.hasAttribute('data-sidebar-scrollport')) return true
-    if (part === '[data-conversation-scroll]' && element.hasAttribute('data-conversation-scroll')) return true
-    // The column markers the layer matches by selector list: the centre column
-    // and the two sidebars.
-    if (part === '[data-vimnav-ui]' && element.hasAttribute('data-vimnav-ui')) return true
-    if (part === '[data-row-key]' && element.hasAttribute('data-row-key')) return true
-    if (part === '[data-conversation-session]' && element.hasAttribute('data-conversation-session')) return true
-    if (part === '[data-conversation-content]' && element.hasAttribute('data-conversation-content')) return true
-    if (part === '[data-conversation-region]' && element.hasAttribute('data-conversation-region')) return true
-    if (part === '[data-sidebar-list-area]' && element.hasAttribute('data-sidebar-list-area')) return true
-    const selectedMatch = /^\[aria-selected="([^"]+)"\]$/.exec(part)
-    if (selectedMatch && element.getAttribute('aria-selected') === selectedMatch[1]) return true
+    // Every attribute selector a browser understands, understood here too:
+    // `[attr]` asks whether the attribute is there and `[attr="value"]` whether it
+    // holds exactly that. Teaching these one at a time is what left the sidebar
+    // fixture invisible to a lookup, and what made `[data-vimnav-current]`
+    // unfindable in the very test that checks the row cursor, so the generic form
+    // replaces the list that used to live here.
+    const attributeMatch = /^\[([A-Za-z0-9_:.-]+)(?:="([^"]*)")?\]$/.exec(part)
+    if (attributeMatch !== null) {
+      const value = element.getAttribute(attributeMatch[1])
+      if (value !== null && value !== undefined) {
+        if (attributeMatch[2] === undefined || value === attributeMatch[2]) return true
+      }
+      continue
+    }
   }
   return false
 }
@@ -1950,6 +1939,47 @@ composer.setAttribute('role', 'textbox')
 composer.isContentEditable = true
 setDraft('')
 
+/* ------------------------------------------------------------------ *
+ * One ring, on the window that has the keys.
+ *
+ * The row cursor and the composer ring are different markers, and both used to
+ * be drawn at the same time: the row is remembered while the session holds the
+ * keys, so the list wore a ring it was not answering for.
+ * ------------------------------------------------------------------ */
+
+assert.match(
+  styleNodes[0].textContent,
+  /body\[data-vimnav-region='left'\] \[data-vimnav-current\]/,
+  'the row cursor is drawn only while a column has the keys',
+)
+
+setDraft('')
+state.suspended = false
+state.mode = 'normal'
+VN.focusComposerNormal()
+assert.equal(body.getAttribute('data-vimnav-region'), 'session', 'the body names the window that has the keys')
+assert.equal(composer.getAttribute('data-vimnav-focus'), 'composer', 'and the box wears the ring for it')
+
+fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
+for (const r of document.querySelectorAll('[role="treeitem"],[role="tab"]')) {
+}
+assert.equal(state.region, 'left', 'Ctrl-h is the list')
+assert.equal(body.getAttribute('data-vimnav-region'), 'left', 'and the name follows the keys there')
+assert.equal(composer.getAttribute('data-vimnav-focus'), null, 'so the box gives its ring up')
+assert.ok(
+  document.querySelector('[data-vimnav-current]') !== null,
+  'while the row keeps the cursor that Ctrl-l will return to',
+)
+
+fireKey({ key: 'l', code: 'KeyL', ctrlKey: true })
+assert.equal(state.region, 'session', 'Ctrl-l comes back to the session')
+assert.equal(body.getAttribute('data-vimnav-region'), 'session', 'and the body names the session again')
+assert.equal(composer.getAttribute('data-vimnav-focus'), 'composer', 'with the ring back on the box')
+
+suspend('test')
+assert.equal(body.getAttribute('data-vimnav-region'), null, 'and off takes the name away with the rest')
+startLayer()
+
 for (const entry of [hud, hints, help]) {
   const tree = entry.component({ useVimNavState: () => state })
   const nodes = []
@@ -1967,7 +1997,8 @@ console.log('the mode badge in the composer dock and its OFF reading while suspe
 console.log('the one-line translucent pill and its absence in a quiet normal mode,')
 console.log('cursor rule in the document, always-on normal mode, row cursor, workspace folding in place,')
 console.log('Enter and label leaving the layer, the leap with filter, marks and history,')
-console.log('columns and their Ctrl chords, normal and insert modes with the caret hidden in normal,')
+console.log('columns and their Ctrl chords, one ring on the window that has the keys,')
+console.log('normal and insert modes with the caret hidden in normal,')
 console.log('the two places i refuses to guess: a cursor outside the list, a field the app opened,')
 console.log('Ctrl-j/Ctrl-k between the input box and the messages, a click into a field becoming insert,')
 console.log('i making a session in the sidebar, session j/k scrolling,')

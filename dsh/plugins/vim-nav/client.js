@@ -1124,6 +1124,16 @@ window.__ModuleLoader__.load({
     }
 
     function markFocusedElement() {
+      // Which window has the keys, written where the drawing can read it. The row
+      // cursor and the composer ring are two different markers, and both used to be
+      // drawn at once: the row is remembered while the session has the keys, so the
+      // list wore a ring it was not answering for. The attribute names the window,
+      // and the row cursor's outline is scoped to the two columns.
+      const documentBody = document.body
+      if (documentBody !== null && documentBody !== undefined) {
+        if (state.suspended === true) documentBody.removeAttribute?.('data-vimnav-region')
+        else documentBody.setAttribute?.('data-vimnav-region', state.region)
+      }
       // The Vim cursor in the input box belongs to the focus this function is
       // about to mark, so it is placed or withdrawn here instead of at each of the
       // callers that move the keys.
@@ -2985,7 +2995,12 @@ window.__ModuleLoader__.load({
      * ------------------------------------------------------------------ */
 
     const CURSOR_CSS = `
-[data-vimnav-current] {
+/* The row cursor, drawn only while a column has the keys. It stays on its row and
+   keeps that row through a re-sort, because C-h has to land somewhere, but the ring
+   belongs to the window that would answer j and k: the session does not wear one at
+   the same time as the list. */
+body[data-vimnav-region='left'] [data-vimnav-current],
+body[data-vimnav-region='right'] [data-vimnav-current] {
   outline: 2px solid var(--dsw-alias-brand-primary, #4c8dff) !important;
   outline-offset: -2px;
   border-radius: 4px;
