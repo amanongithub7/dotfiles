@@ -222,6 +222,12 @@ vim.api.nvim_create_autocmd({ "BufEnter", "FileType" }, {
   end,
 })
 
+-- nvim tabs
+-- ctrl+tab: next tab
+vim.keymap.set("!", "<C-Tab>", ":tabnext<CR>", { silent = true, desc = "Next Tab" })
+-- ctrl+shift+tab: previous tab
+vim.keymap.set("!", "<C-S-Tab>", ":tabprevious<CR>", { silent = true, desc = "Previous Tab" })
+
 -- bookmarks
 vim.keymap.set({ "n", "v" }, "<leader>mm", "<cmd>BookmarksMark<cr>", { desc = "Bookmark Line" })
 vim.keymap.set({ "n", "v" }, "<leader>mo", "<cmd>BookmarksGoto<cr>", { desc = "Open Bookmark" })
