@@ -1,29 +1,27 @@
-# Vendored from folke/tokyonight.nvim extras/lazygit/tokyonight-storm.yml
-# Do not hand-edit: refresh with themes/vendor/vendor.sh && themes/gen.sh
 gui:
   nerdFontsVersion: "3"
   theme:
     activeBorderColor:
-      - "#ff9e64"
+      - "#df8e1d"
       - "bold"
     inactiveBorderColor:
-      - "#29a4bd"
+      - "#40a02b"
     searchingActiveBorderColor:
-      - "#ff9e64"
+      - "#df8e1d"
       - "bold"
     optionsTextColor:
-      - "#7aa2f7"
+      - "#1e66f5"
     selectedLineBgColor:
-      - "#2e3c64"
+      - "#d8dae1"
     cherryPickedCommitFgColor:
-      - "#7aa2f7"
+      - "#1e66f5"
     cherryPickedCommitBgColor:
-      - "#bb9af7"
+      - "#ea76cb"
     markedBaseCommitFgColor:
-      - "#7aa2f7"
+      - "#1e66f5"
     markedBaseCommitBgColor:
-      - "#e0af68"
+      - "#df8e1d"
     unstagedChangesColor:
-      - "#db4b4b"
+      - "#de293e"
     defaultFgColor:
-      - "#c0caf5"
+      - "#4c4f69"
