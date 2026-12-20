@@ -4,11 +4,11 @@ sort_by = "natural"
 sort_dir_first = true
 [opener]
 edit = [
-    { run = 'nvim "$@"', block = true, desc = "Neovim" },
-    { run = '${EDITOR:-vi} "$@"', desc = "System Editor" },
-] 
+    { run = "nvim %s", block = true, desc = "Neovim" },
+    { run = "${EDITOR:-vi} %s", block = true, desc = "System Editor" },
+]
 pdf = [
-    { run = 'sioyek "$@"', desc = "Sioyek" },
+    { run = "sioyek %s", desc = "Sioyek" },
 ]
 [[plugin.prepend_fetchers]]
 url   = "*"
