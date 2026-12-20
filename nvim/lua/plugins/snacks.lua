@@ -85,10 +85,14 @@ local function anim_start()
   if not dashboard_open() then
     return
   end
+  local interval = math.floor(1000 / anim.fps)
   anim.timer = vim.uv.new_timer()
+  -- The first step waits one interval: starting it at 0 fires a tick while the
+  -- dashboard is still being painted, which shows up as a jump on the first
+  -- frames (the tick lands, then the render writes the frame's own colors).
   anim.timer:start(
-    0,
-    math.floor(1000 / anim.fps),
+    interval,
+    interval,
     vim.schedule_wrap(function()
       anim.phase = anim.phase + 1
       anim_apply()
@@ -148,13 +152,17 @@ local function dashboard_header_gradient(item)
     anim.base[i] = hex_mix(from, to, 1 - math.abs(2 * t - 1))
   end
   anim.n = n
+  -- Paint the phase the timer is on, not phase 0: snacks re-renders the
+  -- dashboard on resize and on Update, and painting the start of the cycle here
+  -- snapped the gradient back whenever that happened, which is the hiccup seen
+  -- in the first moments after startup.
+  anim_apply()
   -- the timer needs `n`, so the first render is a start point too: the opening
   -- event can arrive before the header has been drawn.
   anim_sync()
   local out = {}
   for i, line in ipairs(lines) do
     local hl = "SnacksDashboardHeader" .. i
-    vim.api.nvim_set_hl(0, hl, { fg = anim.base[i], bold = true })
     out[#out + 1] = { (i == 1 and "" or "\n") .. line, hl = hl }
   end
   return out
