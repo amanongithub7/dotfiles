@@ -204,6 +204,60 @@ has an independent Neovim port the greys can differ by a few percent —
 palette through the plugin's own override hook (`options.palette` for rose-pine,
 `on_colors` elsewhere), which is not wired up.
 
+## The TUI (dsh --profile dsh-tui)
+
+DeepSeek Harness's terminal UI is the one program that cannot be pointed at a
+file it already reads, so `zsh/theme.zsh` writes two things for it instead, and
+`themes/render_tui.py` generates the palettes behind them.
+
+`~/.dsh-tui/theme.json` is read once, at startup. `_tn_set_tui` in
+[`zsh/theme.zsh`](../zsh/theme.zsh) writes `{"theme": "dotfiles-light"}` or
+`{"theme": "dotfiles-dark"}` from the mode of the active flavour, and falls back
+to the built-in `light`/`dark` name when the generated file is not on disk,
+because naming a theme that is missing makes the TUI print a warning and re-run
+its own auto-detection.
+
+That fallback matters more than it looks. The TUI decides light-or-dark from a
+single OSC 11 background query sent at startup with a 400 ms timeout, and every
+failure path -- no querier, timeout, or a reply that is not a colour -- lands on
+its **DARK** palette. Nothing answers OSC 11 inside Neovim's `:terminal` or under
+tmux, so left alone the TUI always paints near-white text (`#E8E6E0`) on whatever
+background it has, which on a light terminal is unreadable. It also never
+re-detects: there is no appearance watcher in the bundle, and `redetectAutoBase`
+only runs when you set the theme to `auto`.
+
+The generated files are the TUI's own custom-theme format, read from
+`~/.dsh-tui/themes/<name>.json`:
+
+```json
+{ "base": "light", "name": "dotfiles-light", "colors": { "text": "#4c4f69", ... } }
+```
+
+`base` must be `light`, `dark` or `dark-ansi` and fills every key that `colors`
+does not override; `name` must equal the file stem or the lookup misses; and
+every key in `colors` must already exist in the built-in `darkTheme` (82 keys),
+because unknown keys are skipped with a warning. `render_tui.py` emits keys only
+from that set, and `_`-prefixed fields (`_comment`, `_canvas`,
+`_contrast_fixes`) are ignored by the parser and exist for the regenerated diff.
+
+### Why the palette roles are not used raw
+
+The built-in light palette's chrome is too faint on white: its `promptBorder`
+is `#ABC2EC` and its `subtle` grey `#A6ADBA`, which is what made the input-box
+border look washed out next to a readable body. Our own roles have the opposite
+problem in dark mode, because `comment` and `fg_gutter` draw borders elsewhere
+in the stack and are deliberately dim there — TokyoNight storm's `fg_gutter` is
+`#3b4261`, only 1.48:1 on its own `#24283b`.
+
+So every text-bearing key is passed through `ensure_contrast`, which blends the
+colour toward the flavour's own foreground until it clears a target and otherwise
+leaves it alone. Blend toward the foreground keeps the hue and moves only the
+lightness, unlike substituting an unrelated grey. Targets are 4.5:1 for body
+text (`text`, `syntaxVariable`, `subagentDescription`) and 3.5:1 for secondary
+and hint text, and the fill keys (`inputBackground`, `toolCardBackground`,
+`selectionBg`, `background`, `rate_limit_fill`) are excluded entirely because a
+low ratio against the canvas is their job. `_contrast_fixes` records what moved.
+
 ## Artefact coverage
 
 Not every tool has an upstream port in every family, and the repo is explicit
@@ -247,8 +301,14 @@ Run in order; all three are idempotent and support staleness checks.
 ```sh
 python3 themes/palettes.py       # palettes, manifest, ghostty themes
 python3 themes/render_tools.py   # eza/lazygit/gitui/bat/yazi for non-folke families
+python3 themes/render_zotero.py  # Zotero stylesheets
+python3 themes/render_tui.py     # ~/.dsh-tui/themes/*.json for the Harness TUI
 bash    themes/gen.sh            # tmux, borders, vendored-artefact copies
 ```
+
+`palettes.py`, `render_tools.py`, `render_zotero.py` and `render_tui.py` each
+take `--check` and report staleness instead of writing; the TUI one reads the two
+slot files, so it needs `theme` to have run at least once.
 
 yazi's theme schema moves independently of folke's extras, so the bodies are
 upgraded by `themes/yazi_schema.py` on the way out:
