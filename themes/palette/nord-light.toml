@@ -25,8 +25,8 @@ catppuccin  = "nordlight"
 
 # --- colours ---
 bg            = "#e5e9f0"
-bg_dark       = "#bcbfc5"
-bg_dark1      = "#8e9095"
+bg_dark       = "#dbdfe6"
+bg_dark1      = "#d1d5dc"
 bg_highlight  = "#d5d9e1"
 fg            = "#414858"
 fg_dark       = "#a5abb6"

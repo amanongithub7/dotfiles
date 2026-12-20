@@ -91,23 +91,23 @@
   --color-background: #eff1f5 !important;
   --color-background50: rgba(239, 241, 245, 0.5) !important;
   --color-background70: rgba(239, 241, 245, 0.7) !important;
-  --color-sidepane: #c4c6c9 !important;
+  --color-sidepane: #e5e7eb !important;
   --color-toolbar: #dfe1e7 !important;
-  --color-tabbar: #c4c6c9 !important;
+  --color-tabbar: #e5e7eb !important;
   --color-button: #eff1f5 !important;
   --color-button50: rgba(239, 241, 245, 0.5) !important;
   --color-control: #eff1f5 !important;
-  --color-panedivider: #949598 !important;
+  --color-panedivider: #dbdde0 !important;
   --color-border: rgba(76, 79, 105, 0.14) !important;
   --color-border50: rgba(76, 79, 105, 0.07) !important;
   --color-menu: rgba(223, 225, 231, 0.8) !important;
   --color-scrollbar: #5c5f77 !important;
   --color-scrollbar-hover: #179299 !important;
   --color-scrollbar-background: transparent !important;
-  --color-quinary-on-background: #c4c6c9 !important;
+  --color-quinary-on-background: #e5e7eb !important;
   --color-quarternary-on-background: #dfe1e7 !important;
   --color-quinary-on-sidepane: #dfe1e7 !important;
-  --color-quarternary-on-sidepane: #949598 !important;
+  --color-quarternary-on-sidepane: #dbdde0 !important;
 
   /* text */
   --fill-primary: rgba(76, 79, 105, 0.88) !important;
@@ -171,5 +171,5 @@
 
 :root[data-color-scheme="light"] body,
 :root[data-color-scheme="light"] body #viewerContainer {
-  background-color: #c4c6c9 !important;
+  background-color: #e5e7eb !important;
 }

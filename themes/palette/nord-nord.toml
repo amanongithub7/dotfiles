@@ -25,8 +25,8 @@ catppuccin  = "nordnord"
 
 # --- colours ---
 bg            = "#2e3440"
-bg_dark       = "#262b34"
-bg_dark1      = "#1d2028"
+bg_dark       = "#272c38"
+bg_dark1      = "#1f2530"
 bg_highlight  = "#3f4551"
 fg            = "#d8dee9"
 fg_dark       = "#e5e9f0"

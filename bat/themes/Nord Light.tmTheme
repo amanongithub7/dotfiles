@@ -23,7 +23,7 @@
 				<key>findHighlight</key>
 				<string>#c5a565</string>
 				<key>findHighlightForeground</key>
-				<string>#8e9095</string>
+				<string>#d1d5dc</string>
 				<key>foreground</key>
 				<string>#414858</string>
 				<key>guide</key>
@@ -35,13 +35,13 @@
 				<key>invisibles</key>
 				<string>#3b4252</string>
 				<key>lineHighlight</key>
-				<string>#8e909530</string>
+				<string>#d1d5dc30</string>
 				<key>selection</key>
 				<string>#454d5e40</string>
 				<key>selectionBorder</key>
 				<string>#454d5e</string>
 				<key>shadow</key>
-				<string>#8e909510</string>
+				<string>#d1d5dc10</string>
 				<key>stackGuide</key>
 				<string>#3b425260</string>
 				<key>tagsOptions</key>

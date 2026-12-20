@@ -25,8 +25,8 @@ catppuccin  = "everforestlight"
 
 # --- colours ---
 bg            = "#efebd4"
-bg_dark       = "#c4c1ae"
-bg_dark1      = "#949283"
+bg_dark       = "#e5e1ca"
+bg_dark1      = "#dbd7c0"
 bg_highlight  = "#e0deca"
 fg            = "#5c6a72"
 fg_dark       = "#b2af9f"

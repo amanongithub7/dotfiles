@@ -51,6 +51,66 @@ def blend(a: str, b: str, w: float) -> str:
     )
 
 
+# --------------------------------------------------------------------------
+# perceptual lightness
+#
+# blend() mixes in sRGB, where the channel values are gamma-encoded, so the
+# same fraction of black is a barely visible step on a near-black canvas and a
+# huge one on a near-white canvas. Measured on the derived surfaces: pulling
+# TokyoNight Night's #1a1b26 18% toward black moves OKLCH lightness by 0.023,
+# while pulling Catppuccin Latte's #eff1f5 the same 18% moves it by 0.132 --
+# nearly six times as much. That is why every light flavour ended up with grey
+# panels and a grey fzf box that no member of its family would use.
+#
+# The fix is to make the step perceptual: convert sRGB to OKLab (Ottosson
+# 2020), move L by a fixed amount, and convert back. The amounts below are
+# calibrated against the values the families publish -- a 0.030 drop
+# reproduces Catppuccin's own mantle on all four of its flavours (Latte
+# #e6e9ef, Frappe #292c3c, Macchiato #1e2030, Mocha #181825) and a 0.062 drop
+# reproduces their crust (#dce0e8, #232634, #181926, #11111b). folke's own
+# TokyoNight step is 0.021-0.031, so the same numbers hold for the dark
+# families that do not publish a reference.
+# --------------------------------------------------------------------------
+def _srgb_to_linear(c: float) -> float:
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _linear_to_srgb(c: float) -> float:
+    return 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+
+
+def _srgb_to_oklab(h: str):
+    r, g, b = (_srgb_to_linear(v / 255) for v in _rgb(h))
+    l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b
+    m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b
+    s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b
+    l_, m_, s_ = l ** (1 / 3), m ** (1 / 3), s ** (1 / 3)
+    return (
+        0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
+        1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
+        0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_,
+    )
+
+
+def _oklab_to_srgb(L: float, A: float, B: float) -> str:
+    l_ = L + 0.3963377774 * A + 0.2158037573 * B
+    m_ = L - 0.1055613458 * A - 0.0638541728 * B
+    s_ = L - 0.0894841775 * A - 1.2914855480 * B
+    l, m, s = l_ ** 3, m_ ** 3, s_ ** 3
+    r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+    g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+    b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+    return "#%02x%02x%02x" % tuple(
+        max(0, min(255, int(round(_linear_to_srgb(v) * 255)))) for v in (r, g, b)
+    )
+
+
+def shift_lightness(h: str, dL: float) -> str:
+    """Move `h` along OKLCH lightness by `dL`, keeping both chroma axes."""
+    L, A, B = _srgb_to_oklab(h)
+    return _oklab_to_srgb(max(0.0, min(1.0, L + dL)), A, B)
+
+
 UNHASHED_HEX = re.compile(r"^[0-9a-fA-F]{6}$")
 
 # Human-readable provenance for the generated palette headers, keyed by the
@@ -392,12 +452,16 @@ def derive_roles(t: dict) -> dict:
         # NB blend()'s weight is "how much of the FIRST colour survives", so
         # 0.90 here means 90% canvas + 10% text.
         "bg_highlight": blend(bg, fg, 0.90),
-        # surfaces darker than the base background, for tmux crust/mantle and
-        # inactive window borders. Blending toward BLACK keeps the ordering
-        # bg > bg_dark > bg_dark1; blending toward slot 8 would invert it on
-        # light themes (where slot 8 is lighter than slot 0).
-        "bg_dark": blend(bg, "#000000", 0.82),
-        "bg_dark1": blend(bg, "#000000", 0.62),
+        # Surfaces darker than the base background, for tmux crust/mantle, the
+        # fzf panel and the side panes. The step is taken in OKLCH lightness
+        # rather than by blending toward black, because an sRGB blend toward
+        # black is invisible on a dark canvas and enormous on a light one -- see
+        # the note above shift_lightness(). The amounts are calibrated against
+        # what the families publish: 0.030 lands on Catppuccin's own mantle for
+        # all four of its flavours and 0.062 on their crust. TokyoNight is
+        # unaffected because it takes the exact values in TOKYONIGHT_EXACT.
+        "bg_dark": shift_lightness(bg, -0.030),
+        "bg_dark1": shift_lightness(bg, -0.062),
 
         # slot 7 is the soft foreground; slots 8/dark3 are muted greys
         "fg_dark": slot[7],

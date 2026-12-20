@@ -25,8 +25,8 @@ catppuccin  = "solarizeddark"
 
 # --- colours ---
 bg            = "#002b36"
-bg_dark       = "#00232c"
-bg_dark1      = "#001b21"
+bg_dark       = "#00242e"
+bg_dark1      = "#001c26"
 bg_highlight  = "#0d3640"
 fg            = "#839496"
 fg_dark       = "#eee8d5"

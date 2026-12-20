@@ -25,8 +25,8 @@ catppuccin  = "mocha"
 
 # --- colours ---
 bg            = "#1e1e2e"
-bg_dark       = "#191926"
-bg_dark1      = "#13131d"
+bg_dark       = "#171727"
+bg_dark1      = "#10101f"
 bg_highlight  = "#303042"
 fg            = "#cdd6f4"
 fg_dark       = "#a6adc8"

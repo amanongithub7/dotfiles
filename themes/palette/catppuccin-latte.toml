@@ -25,8 +25,8 @@ catppuccin  = "latte"
 
 # --- colours ---
 bg            = "#eff1f5"
-bg_dark       = "#c4c6c9"
-bg_dark1      = "#949598"
+bg_dark       = "#e5e7eb"
+bg_dark1      = "#dbdde0"
 bg_highlight  = "#dfe1e7"
 fg            = "#4c4f69"
 fg_dark       = "#acb0be"

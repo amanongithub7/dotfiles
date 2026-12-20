@@ -25,8 +25,8 @@ catppuccin  = "cyberdream"
 
 # --- colours ---
 bg            = "#16181a"
-bg_dark       = "#121415"
-bg_dark1      = "#0e0f10"
+bg_dark       = "#0f1113"
+bg_dark1      = "#090a0c"
 bg_highlight  = "#2d2f31"
 fg            = "#ffffff"
 fg_dark       = "#ffffff"

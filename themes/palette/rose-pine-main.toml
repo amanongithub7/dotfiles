@@ -25,8 +25,8 @@ catppuccin  = "rosepinemain"
 
 # --- colours ---
 bg            = "#191724"
-bg_dark       = "#14131e"
-bg_dark1      = "#100e16"
+bg_dark       = "#12101d"
+bg_dark1      = "#0b0915"
 bg_highlight  = "#2d2b39"
 fg            = "#e0def4"
 fg_dark       = "#e0def4"

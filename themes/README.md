@@ -141,6 +141,30 @@ unaffected: its four flavours take the exact values from `TOKYONIGHT_EXACT`.
 Note `blend(a, b, w)` in `palettes.py` means *"`w` is how much of `a`
 survives"*, so `blend(bg, fg, 0.90)` is 90% canvas + 10% text.
 
+### Surface steps are perceptual, not sRGB blends
+
+`bg_dark` (the tmux mantle, fzf's panel, the side panes) and `bg_dark1` (the
+crust) are derived with `shift_lightness()`, not with a blend toward black,
+because blending in sRGB is nonlinear in perceived lightness. Pulling 18% toward
+black moves OKLCH lightness by 0.023 on TokyoNight Night's `#1a1b26` and by
+0.132 on Catppuccin Latte's `#eff1f5`, nearly six times as much, so every light
+flavour ended up with a grey panel that no member of its family would use --
+Latte's fzf box was `#c4c6c9` against a `#eff1f5` canvas -- while the dark
+flavours happened to land close to the right value anyway.
+
+`shift_lightness(h, dL)` converts sRGB to OKLab (Ottosson 2020), moves L by a
+fixed amount and converts back. The amounts are calibrated against published
+family values rather than guessed: `-0.030` reproduces Catppuccin's own
+**mantle** for all four of its flavours (Latte `#e6e9ef`, Frappe `#292c3c`,
+Macchiato `#1e2030`, Mocha `#181825`) and `-0.062` their **crust** (`#dce0e8`,
+`#232634`, `#181926`, `#11111b`). folke's own TokyoNight step is 0.021-0.031,
+so the same numbers hold for the families that publish no reference.
+
+When adding a surface role, check it the same way: generate the value, then
+compare it against whatever the family publishes for that surface. One that
+matches within a unit or two per channel is right; one that differs by a visible
+amount is the sign that an sRGB blend is standing in for a lightness step.
+
 ## Neovim
 
 Neovim is the one tool here that does not read a generated artifact. It loads a

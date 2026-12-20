@@ -25,8 +25,8 @@ catppuccin  = "macchiato"
 
 # --- colours ---
 bg            = "#24273a"
-bg_dark       = "#1e2030"
-bg_dark1      = "#161824"
+bg_dark       = "#1d2032"
+bg_dark1      = "#16182a"
 bg_highlight  = "#35384d"
 fg            = "#cad3f5"
 fg_dark       = "#a5adcb"

@@ -25,8 +25,8 @@ catppuccin  = "gruvboxlight"
 
 # --- colours ---
 bg            = "#fbf1c7"
-bg_dark       = "#cec6a3"
-bg_dark1      = "#9c957b"
+bg_dark       = "#f1e7bd"
+bg_dark1      = "#e6ddb3"
 bg_highlight  = "#e8deb8"
 fg            = "#3c3836"
 fg_dark       = "#7c6f64"

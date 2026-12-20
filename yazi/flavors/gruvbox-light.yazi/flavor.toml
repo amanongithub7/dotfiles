@@ -14,7 +14,7 @@ cwd = { fg = "#7c6f64", italic = true }
 # Hovered
 
 # Find
-find_keyword  = { fg = "#cec6a3", bg = "#d79921", bold = true }
+find_keyword  = { fg = "#f1e7bd", bg = "#d79921", bold = true }
 find_position = { fg = "#689d6a", bg = "#e8deb8", bold = true }
 
 # Marker
@@ -24,9 +24,9 @@ marker_marked   = { fg = "#b16286", bg = "#b16286" }
 marker_selected = { fg = "#458588", bg = "#458588" }
 
 # Count
-count_copied   = { fg = "#cec6a3", bg = "#98971a" }
-count_cut      = { fg = "#cec6a3", bg = "#cc241d" }
-count_selected = { fg = "#cec6a3", bg = "#458588" }
+count_copied   = { fg = "#f1e7bd", bg = "#98971a" }
+count_cut      = { fg = "#f1e7bd", bg = "#cc241d" }
+count_selected = { fg = "#f1e7bd", bg = "#458588" }
 
 # Border
 border_symbol = "│"
@@ -34,21 +34,21 @@ border_style  = { fg = "#98971a" }
 
 # Tab
 [tabs]
-active   = { fg = "#cec6a3", bg = "#458588" }
+active   = { fg = "#f1e7bd", bg = "#458588" }
 inactive = { fg = "#458588", bg = "#928374" }
 
 [mode]
-normal_main = { fg = "#cec6a3", bg = "#458588", bold = true }
+normal_main = { fg = "#f1e7bd", bg = "#458588", bold = true }
 normal_alt  = { fg = "#458588", bg = "#928374" }
 
-select_main = { fg = "#cec6a3", bg = "#b16286", bold = true }
+select_main = { fg = "#f1e7bd", bg = "#b16286", bold = true }
 select_alt  = { fg = "#b16286", bg = "#928374" }
 
-unset_main  = { fg = "#cec6a3", bg = "#b16286", bold = true }
+unset_main  = { fg = "#f1e7bd", bg = "#b16286", bold = true }
 unset_alt   = { fg = "#b16286", bg = "#928374" }
 
 [status]
-overall   = { fg = "#3c3836", bg = "#cec6a3" }
+overall   = { fg = "#3c3836", bg = "#f1e7bd" }
 sep_left  = { open = "", close = "" }
 sep_right = { open = "", close = "" }
 
@@ -95,7 +95,7 @@ hovered = { fg = "#3c3836", bg = "#3c3836" }
 # Which
 [which]
 cols            = 3
-mask            = { bg = "#cec6a3" }
+mask            = { bg = "#f1e7bd" }
 cand            = { fg = "#689d6a" }
 rest            = { fg = "#458588" }
 desc            = { fg = "#b16286" }
