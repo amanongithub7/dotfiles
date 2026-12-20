@@ -348,6 +348,24 @@ return {
       end,
       desc = "Git Log File",
     },
+    -- gitui replaces LazyVim's lazygit on <leader>gg / <leader>gG. Passing a
+    -- command to Snacks.terminal opens a floating window (without one it takes a
+    -- bottom split), and the root-dir variant mirrors LazyVim's convention of
+    -- lower case = git root, capital = current directory.
+    {
+      "<leader>gg",
+      function()
+        Snacks.terminal("gitui", { cwd = LazyVim.root.git() })
+      end,
+      desc = "GitUI (Root Dir)",
+    },
+    {
+      "<leader>gG",
+      function()
+        Snacks.terminal("gitui")
+      end,
+      desc = "GitUI (cwd)",
+    },
     -- Grep
     {
       "<leader>sb",

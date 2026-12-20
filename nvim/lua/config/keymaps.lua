@@ -35,7 +35,9 @@ purge_maps = vim.schedule_wrap(function()
     "<leader>ql",
     "<leader>qs",
     "<leader>qS", -- sessions unused
-    "<leader>gG",
+    -- <leader>gG is deliberately NOT purged: it now opens gitui (the git keys in
+    -- lua/plugins/snacks.lua), and deleting it here would kill that map two
+    -- seconds after startup (same reasoning as <leader>bd and <leader>td).
     "<leader>gY",
     "<leader>gD", -- git duplicates
     "<leader>gi",
@@ -329,7 +331,8 @@ vim.schedule(function()
     { "<leader>oH", desc = "Keymap Cheatsheet", icon = "󰥻" },
     { "<leader>ol", group = "links", icon = "󰌹" },
     { "<leader>ols", desc = "Store Link", icon = "󰲔" },
-    { "<leader>ot", desc = "Tutor", icon = "󰑴" },
+    { "<leader>ot", desc = "Set Tags" },
+    { "<leader>o?", desc = "Tutor", icon = "󰑴" },
     { "<leader>ox", group = "clock & effort", icon = "󰅐" },
     { "<leader>oxj", desc = "Go to Clocked Task", icon = "󱑎" },
     { "<leader>oxo", desc = "Clock Out", icon = "󰔛" },
@@ -369,14 +372,13 @@ vim.keymap.set("n", "<leader>oH", "<cmd>Org help<cr>", { desc = "Keymap Cheatshe
 
 -- Org-buffer extras: the tutor, and the AeroSpace-proof subtree moves.
 --
--- The tutor keeps a global map as well as the org-buffer ones below, because it
--- opens its own lesson buffer and is useful from anywhere. Inside an org buffer
--- the plugin has taken `ot` for "Set tags" (config/mappings.lua sets
--- `set_tags = "<prefix>t"`) and a buffer-local map beats a global one, so the
--- FileType handler gives the key back; vim.schedule lands our map after the
--- plugin's, whichever order the two handlers run in. Set tags keeps its Emacs
--- alias `<C-c><C-q>` (`:help org-emacs-keys`) plus `:Org set_tags`.
-vim.keymap.set("n", "<leader>ot", "<cmd>Org tutor<cr>", { desc = "Tutor" })
+-- The tutor keeps a global map, because it opens its own lesson buffer and is
+-- useful from anywhere. It sits on `<leader>o?` and not on `<leader>ot`, because
+-- in an org buffer the plugin already owns `ot` for "Set tags" (config/mappings
+-- .lua sets `set_tags = "<prefix>t"`), and `?` was free globally and in org
+-- buffers (checked with maparg in both). Set tags keeps its Emacs alias
+-- `<C-c><C-q>` (`:help org-emacs-keys`) plus `:Org set_tags`.
+vim.keymap.set("n", "<leader>o?", "<cmd>Org tutor<cr>", { desc = "Tutor" })
 --
 -- AeroSpace owns alt-h/j/k/l (and every alt-<letter> workspace binding) at the
 -- OS level, so org.nvim's Emacs meta aliases never reach Neovim: the plugin
@@ -389,9 +391,9 @@ vim.keymap.set("n", "<leader>ot", "<cmd>Org tutor<cr>", { desc = "Tutor" })
 --
 -- A FileType autocommand alone misses the first buffer: when Neovim starts with
 -- an org file as its argument (`nvim ~/org/tasks.org`) the FileType event fires
--- before this file is loaded, so `ot` still read "Set tags" and neither
--- `oj`/`ok` nor the tutor map existed (verified). The check after the
--- autocommand covers exactly that buffer.
+-- before this file is loaded, so neither `oj` nor `ok` was mapped (verified:
+-- `nvim --headless --` on that file then `maparg("<leader>oj")` came back
+-- empty). The check after the autocommand covers exactly that buffer.
 local ORG_FTS = { "org", "orgagenda", "orgcolumns", "orgcustomize", "orgformulas", "orglog" }
 local function is_org_filetype(ft)
   for _, v in ipairs(ORG_FTS) do
@@ -402,7 +404,6 @@ local function is_org_filetype(ft)
   return false
 end
 local function map_org_extras(buf)
-  vim.keymap.set("n", "<leader>ot", "<cmd>Org tutor<cr>", { buffer = buf, desc = "Tutor" })
   vim.keymap.set("n", "<leader>oj", "<cmd>Org move_subtree_down<cr>", { buffer = buf, desc = "Move Subtree Down" })
   vim.keymap.set("n", "<leader>ok", "<cmd>Org move_subtree_up<cr>", { buffer = buf, desc = "Move Subtree Up" })
 end
