@@ -1223,6 +1223,129 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * The app's own session list, by title.
+     *
+     * The DOM can only answer for rows that are on screen: a folded workspace
+     * renders none, and the app re-sorts its sessions by recency, so the one you
+     * want can sit below the fold. `sessions.list` is the same feed the sidebar
+     * draws from, which is what makes a title reachable while its row is not.
+     */
+    function sessionCatalog() {
+      const sessions = clientService('sessions')
+      if (sessions === undefined || sessions === null) return []
+      try {
+        const list = sessions.list
+        const snapshot =
+          list === undefined || list === null || typeof list.getSnapshot !== 'function'
+            ? undefined
+            : list.getSnapshot()
+        const byId = snapshot === null || typeof snapshot !== 'object' ? undefined : snapshot.byId
+        if (byId === null || typeof byId !== 'object') return []
+        const items = []
+        for (const id of Object.keys(byId)) {
+          const entry = byId[id]
+          if (entry === null || typeof entry !== 'object') continue
+          const title =
+            typeof entry.displayTitle === 'string' && entry.displayTitle.trim() !== ''
+              ? entry.displayTitle.trim()
+              : id
+          items.push({
+            id,
+            key: `session:${id}`,
+            label: title,
+            tag:
+              entry.origin === 'subagent'
+                ? 'subagent'
+                : entry.running === true
+                  ? 'running'
+                  : 'session',
+          })
+        }
+        return items
+      } catch {
+        // A catalog that cannot answer yet simply offers nothing; the rows below
+        // still cover everything that is on screen.
+      }
+      return []
+    }
+
+    /**
+     * Search mode's items: every session the app knows, each paired with its row
+     * when that row happens to be on screen, so opening a visible result still
+     * boxes it exactly as opening it from the list would. Rows the catalog does
+     * not know about (a workspace header, or a session the list has not published
+     * yet) follow, which is what keeps the search from hiding anything the tree
+     * was showing.
+     */
+    function leapSearchItems() {
+      const rows = collectRows()
+      const byKey = new Map()
+      for (const row of rows) byKey.set(rowKeyOf(row), row)
+      const items = []
+      const seen = new Set()
+      for (const entry of sessionCatalog()) {
+        if (seen.has(entry.key)) continue
+        seen.add(entry.key)
+        const element = byKey.get(entry.key)
+        items.push({
+          element: element === undefined ? null : element,
+          id: entry.id,
+          key: entry.key,
+          kind: 'session',
+          tag: entry.tag,
+          label: entry.label,
+        })
+      }
+      const repeats = new Map()
+      for (const row of rows) {
+        let key = rowKeyOf(row)
+        const count = (repeats.get(key) || 0) + 1
+        repeats.set(key, count)
+        // Two rows can share a key when the fallback derived it from a label.
+        if (count > 1) key = `${key}#${count}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        items.push({
+          element: row,
+          key,
+          kind: rowKindOf(row),
+          label: labelOf(row) || describeElement(row),
+        })
+      }
+      return items
+    }
+
+    /**
+     * Open a session that has no row to click. `uiWorkspace.openSession` is the
+     * app's own "open this session" action, the one its sidebar rows call; the
+     * mirrored `sessions.open` is the fallback underneath it.
+     */
+    function openSessionById(id) {
+      // A session with no id has nothing to open, and handing `undefined` to the
+      // app's own action would select whatever it treats a missing target as.
+      if (typeof id !== 'string' || id === '') return false
+      const ui = clientService('uiWorkspace')
+      if (ui !== undefined && ui !== null && typeof ui.openSession === 'function') {
+        try {
+          ui.openSession(id)
+          return true
+        } catch {
+          /* the app face refused; the mirrored one may still take it */
+        }
+      }
+      const sessions = clientService('sessions')
+      if (sessions !== undefined && sessions !== null && typeof sessions.open === 'function') {
+        try {
+          sessions.open(id)
+          return true
+        } catch {
+          /* fall through to the refusal the caller reports */
+        }
+      }
+      return false
+    }
+
+    /**
      * Subsequence match with a nudge towards word starts and adjacency, so
      * "alp" ranks "session alpha" above a row that merely contains those three
      * letters far apart. Returns null when the query is not a subsequence.
@@ -1306,7 +1429,7 @@ window.__ModuleLoader__.load({
       publish(state.leapQuery === '' ? 'browse' : `“${state.leapQuery}” → ${matches.length} left`)
     }
 
-    function openLeap() {
+    function openLeap(start) {
       if (OPTIONS.leap === false) {
         publish('leap is off')
         return
@@ -1316,6 +1439,10 @@ window.__ModuleLoader__.load({
       state.leapQuery = ''
       state.leapHistoryIndex = -1
       state.leapAction = null
+      if (start === 'search') {
+        beginSearch()
+        return
+      }
       const items = leapRefresh()
       const matches = leapMatches()
       // Start on the row the cursor already occupies: the leap is a way to
@@ -1329,6 +1456,44 @@ window.__ModuleLoader__.load({
       const at = here === null ? -1 : elements.indexOf(here)
       state.leapIndex = at >= 0 ? at : 0
       if (matches.length > 0) setCursor(matches[state.leapIndex].element)
+      publish(`${items.length} rows — j/k to move, g to filter, Enter to open`)
+    }
+
+    /**
+     * Search mode: the app's session list instead of the rows, so a title behind
+     * a fold is one keystroke away. The list is built once on entry because
+     * typing cannot change which sessions exist, and Esc puts the rows back.
+     */
+    function beginSearch() {
+      state.mode = 'leap'
+      state.leapMode = 'search'
+      state.leapQuery = ''
+      state.leapHistoryIndex = -1
+      state.leapAction = null
+      state.leapItems = leapSearchItems()
+      state.leapTotal = state.leapItems.length
+      // Start on the session you are in when the list knows it, so the search
+      // opens where you are instead of at whatever the list happens to answer
+      // first with.
+      const current = currentSessionRow(collectRows())
+      const hereKey = current === null ? '' : rowKeyOf(current)
+      const at = state.leapItems.findIndex((item) => item.key === hereKey)
+      state.leapIndex = at < 0 ? 0 : at
+      leapSelect(state.leapIndex)
+      publish(
+        `${state.leapItems.length} sessions — type part of a title, Enter opens, Esc back to the rows`,
+      )
+    }
+
+    /** Back to the rows: searching is a detour, not a mode you get stuck in. */
+    function endSearch() {
+      state.leapMode = 'browse'
+      state.leapQuery = ''
+      const items = leapRefresh()
+      const current = currentSessionRow(collectRows())
+      const at = current === null ? -1 : items.findIndex((item) => item.element === current)
+      state.leapIndex = at < 0 ? 0 : at
+      leapSelect(state.leapIndex)
       publish(`${items.length} rows — j/k to move, g to filter, Enter to open`)
     }
 
@@ -1347,6 +1512,14 @@ window.__ModuleLoader__.load({
         publish('nothing to open')
         return
       }
+      if (item.element === null) {
+        // A session the list knows but the sidebar is not showing: there is no
+        // row to click, so it opens through the call the app's own rows make.
+        leapRemember(item.key, item.label, item.kind)
+        const opened = openSessionById(item.id)
+        closeLeap(opened ? `opened ${item.label}` : 'this session cannot be opened from here')
+        return
+      }
       state.leapMode = 'browse'
       state.leapQuery = ''
       if (toggleOf(item.element) !== null) {
@@ -1357,7 +1530,7 @@ window.__ModuleLoader__.load({
         state.leapIndex = at >= 0 ? at : 0
         return
       }
-      leapRemember(item.element, item.label, item.kind)
+      leapRemember(item.key, item.label, item.kind)
       closeLeap()
       settleAfterOpen(item.element, item.label)
       activate(item.element)
@@ -1374,8 +1547,14 @@ window.__ModuleLoader__.load({
         publish('nothing to open')
         return
       }
+      if (item.element === null) {
+        leapRemember(item.key, item.label, item.kind)
+        const opened = openSessionById(item.id)
+        closeLeap(opened ? `opened ${item.label}` : 'this session cannot be opened from here')
+        return
+      }
       const toggle = toggleOf(item.element)
-      leapRemember(item.element, item.label, item.kind)
+      leapRemember(item.key, item.label, item.kind)
       if (toggle !== null && toggle !== item.element) activate(toggle)
       closeLeap()
       settleAfterOpen(item.element, item.label)
@@ -1424,8 +1603,12 @@ window.__ModuleLoader__.load({
       publish(count === 0 ? 'no marks to clear' : `cleared ${count} mark(s)`)
     }
 
-    function leapRemember(element, label, kind) {
-      const key = rowKeyOf(element)
+    /**
+     * Remember a visit. History and marks travel by this key, and search results
+     * hand it in already because they have no row to derive it from.
+     */
+    function leapRemember(target, label, kind) {
+      const key = typeof target === 'string' ? target : rowKeyOf(target)
       const entry = { key, label, kind, at: Date.now() }
       state.leapHistory = [
         entry,
@@ -1902,12 +2085,30 @@ window.__ModuleLoader__.load({
         if (key.length === 1) leapType(key)
         return
       }
+      if (state.leapMode === 'search') {
+        // Escape is decided in one place for every mode (`escapeStep`), so it is
+        // deliberately absent here.
+        if (key === 'Backspace') {
+          leapBackspace()
+          return
+        }
+        if (key === 'Enter') {
+          leapOpen()
+          return
+        }
+        // A space is part of a title, so it types like any other character here.
+        if (key.length === 1) leapType(key)
+        return
+      }
       switch (key) {
         case 'j':
           leapMove(1)
           return
         case 'k':
           leapMove(-1)
+          return
+        case '/':
+          beginSearch()
           return
         case 'g':
           state.leapMode = 'goto'
@@ -1944,7 +2145,7 @@ window.__ModuleLoader__.load({
         case 'r':
           leapRename()
           return
-        case 'a':
+        case 'A':
           leapArchive()
           return
         case 'x':
@@ -2102,6 +2303,12 @@ window.__ModuleLoader__.load({
           const pending = state.leapAction
           publish((pending === null ? 'the action' : describeAction(pending)) + ' — cancelled')
           clearLeapAction()
+          return true
+        }
+        if (state.leapMode === 'search') {
+          // Out of the search and back onto the rows, which is one step and not
+          // the end of the card: the rows are where the leap started.
+          endSearch()
           return true
         }
         if (state.leapMode !== 'browse') {
@@ -2316,6 +2523,13 @@ window.__ModuleLoader__.load({
           }
           publish('i makes a session in the sidebar, and types in a session')
           return true
+        case '/':
+          // The leap's other door. `Space` opens the tree and `/` inside it lands
+          // in the same list, so the key that searches works whether or not the
+          // table of contents is already on screen.
+          if (OPTIONS.leap) openLeap('search')
+          else publish('leap is off')
+          return true
         case ' ':
           // Space is the leap everywhere in this layer, focused composer or not.
           // A key that means one thing in one state and another thing in another
@@ -2392,6 +2606,7 @@ window.__ModuleLoader__.load({
       ['i', 'type: a new session in the sidebar, or the caret into the composer in a session'],
       ['Enter or o', 'open the row: a workspace folds and you stay, a session opens and the keys follow it'],
       ['Space', 'the leap: the whole tree as one translucent list'],
+      ['/', 'search every session by title, including the ones a fold is hiding'],
       ['g g / G', 'top / newest turn'],
       ['d / u or C-d / C-u', 'half page down / up'],
       ['h / l', 'inside the window: fold the row under the cursor, or scroll the transcript sideways'],
@@ -2405,6 +2620,7 @@ window.__ModuleLoader__.load({
     /** The keys the leap adds once it is open, for the help panel. */
     const LEAP_KEYMAP = [
       ['j / k', 'move the selection'],
+      ['/', 'search the session list, including sessions a fold is hiding'],
       ['g', 'type part of a name to filter'],
       ['Enter', 'open: a workspace folds and the leap stays, a session opens and the leap closes'],
       ['Space', 'open and leave in one key, whatever the row is'],
@@ -2415,7 +2631,7 @@ window.__ModuleLoader__.load({
       ['C-h / C-l', 'close the leap and go to the left / right sidebar'],
       ['d', 'delete the selected workspace, or archive the selected session'],
       ['r', 'rename the selected workspace or session'],
-      ['a', 'archive the selected session, or unarchive it when it already is'],
+      ['A', 'archive the selected session, or unarchive it when it already is'],
       ['x / Esc', 'close the leap'],
     ]
 
@@ -2504,28 +2720,32 @@ window.__ModuleLoader__.load({
       const heading =
         view.leapMode === 'goto'
           ? 'GOTO'
-          : view.leapMode === 'mark'
-            ? 'MARK'
-            : view.leapMode === 'jump'
-              ? 'JUMP'
-              : view.leapMode === 'confirm'
-                ? 'CONFIRM'
-                : view.leapMode === 'rename'
-                  ? 'RENAME'
-                  : 'LEAP'
+          : view.leapMode === 'search'
+            ? 'SEARCH'
+            : view.leapMode === 'mark'
+              ? 'MARK'
+              : view.leapMode === 'jump'
+                ? 'JUMP'
+                : view.leapMode === 'confirm'
+                  ? 'CONFIRM'
+                  : view.leapMode === 'rename'
+                    ? 'RENAME'
+                    : 'LEAP'
 
       const legend =
         view.leapMode === 'goto'
           ? 'type to filter · Enter open · Backspace erase · Esc back'
-          : view.leapMode === 'mark'
-            ? 'press a letter to store the selected row'
-            : view.leapMode === 'jump'
-              ? 'press a mark letter'
-              : view.leapMode === 'confirm'
-                ? 'y confirms · any other key cancels'
-                : view.leapMode === 'rename'
-                  ? 'type the new name · Enter applies · Backspace erases · Esc cancels'
-                  : "j/k move · g filter · Enter open · Space open+leave · m mark · ' jump · i/o history · x close"
+          : view.leapMode === 'search'
+            ? 'type part of a title · Enter open · Backspace erase · Esc back to the rows'
+            : view.leapMode === 'mark'
+              ? 'press a letter to store the selected row'
+              : view.leapMode === 'jump'
+                ? 'press a mark letter'
+                : view.leapMode === 'confirm'
+                  ? 'y confirms · any other key cancels'
+                  : view.leapMode === 'rename'
+                    ? 'type the new name · Enter applies · Backspace erases · Esc cancels'
+                    : "j/k move · / search · g filter · Enter open · Space open+leave · m mark · ' jump · i/o history · x close"
 
       const rows = visible.map((item, offset) => {
         const index = first + offset
@@ -2580,7 +2800,7 @@ window.__ModuleLoader__.load({
                 opacity: 0.55,
               },
             },
-            item.kind,
+            item.tag === undefined ? item.kind : item.tag,
           ),
           h(
             'span',
@@ -3198,6 +3418,11 @@ window.__ModuleLoader__.load({
         currentVersion,
         openLeap,
         leapRefresh,
+        leapSearchItems,
+        sessionCatalog,
+        beginSearch,
+        endSearch,
+        openSessionById,
         leapMatches,
         leapSelected,
         leapSelect,

@@ -31,6 +31,7 @@ the way.
 | `Ctrl+h` / `Ctrl+l` | the window to the left / right: the list, the session, the other column. This is the only way the keys change window, because the three are Neovim windows rather than one surface |
 | `Enter`, `o` | open the row under the cursor: a workspace or sub-workspace folds in place and the keys stay in the list, a session opens and the keys follow it onto the screen with the cursor left on its row |
 | `Space` | open the leap, the translucent index of every row, starting on the session you are in |
+| `/` | search every session by title, including sessions a collapsed workspace is hiding |
 | `i` | in a session, start typing in the composer or in whichever field already has the focus; in the sidebar, make a new session in the workspace of the selected row |
 | `g g` | scroll the transcript to the newest turn |
 | `G` | jump to the oldest turn |
@@ -279,6 +280,7 @@ itself: `aria-selected={selected}` on `data-row-key="session:${node.id}"` in
 | --- | --- |
 | `j` / `k` | move the selection; the row cursor follows it, so the tree scrolls to the same row |
 | `g` | start filtering: type part of a name, `Backspace` to erase, `Enter` to open |
+| `/` | search the sessions by title, including the ones no row is showing: type, `Backspace` to erase, `Enter` to open, `Esc` back to the rows |
 | `Enter` | open the selection, honouring the fold rule above |
 | `Space` | open and leave in one key, whatever the row is |
 | `m` | wait for a letter, then store the selected row under it |
@@ -286,7 +288,7 @@ itself: `aria-selected={selected}` on `data-row-key="session:${node.id}"` in
 | `M` | clear every mark |
 | `d` | delete the selected workspace, or archive the selected session, after asking |
 | `r` | rename the selected workspace or session, typing the new name into the card |
-| `a` | archive the selected session, or unarchive one that already is archived |
+| `A` | archive the selected session, or unarchive one that already is archived. Capital, because `/` took the lowercase key |
 | `i` / `o` | walk back / forward through the rows you opened, selecting each |
 | `Ctrl+h` / `Ctrl+l` | close the card and hand the keys to the left or right column |
 | `x` | close the leap, staying in normal mode |
@@ -306,9 +308,23 @@ Filtering is a subsequence match with a nudge towards word starts and adjacent
 letters, so `alp` ranks `session alpha` above a row that merely contains those
 three letters far apart.
 
+`/` searches the sessions themselves rather than the rows on screen. It asks the
+session service for the catalog the sidebar draws from — every session a
+workspace holds, each with the title the app shows, including the ones a
+collapsed workspace or an off-screen row is hiding — and then re-attaches the
+rows it does know, so opening a visible result still boxes it while a result with
+no row opens through the app's own `openSession(id)`. `Enter` never guesses: an
+entry carries the id the catalog published, and the key refuses an entry without
+one instead of handing the app an empty target. The list is built once, when `/`
+is pressed, because typing cannot change which sessions exist, while `Space` on
+the same card still indexes the rows in front of you. `Esc` backs out one step at
+a time — the query, then the search, then the card — and while a query is being
+typed a printable key is a character, so `A` archives nothing until the rows are
+back.
+
 ### Acting on a row
 
-Three keys change something instead of travelling: `d`, `r` and `a`. They write
+Three keys change something instead of travelling: `d`, `r` and `A`. They write
 through the same services the app's own row menu calls, so a delete, an archive
 and a rename reached from the card are the same operation the pointer would have
 run, and the app's rules apply unchanged. A rename is checked against the name in
@@ -316,13 +332,13 @@ the card's header, and a workspace rename refuses a name another workspace
 already has before it spends a round trip.
 
 The irreversible directions ask first. `d` on a workspace, `r` on either kind
-and `a` on a live session put a question in the card, and only `y`, `Y` or
+and `A` on a live session put a question in the card, and only `y`, `Y` or
 `Enter` answers yes, so a key pressed while browsing cannot remove anything.
 When the app refuses to archive a session because it still has work running, the
 question comes back naming that work and offers the stop-and-retry the app's own
 dialog offers.
 
-`a` on a session that already is archived needs no question, because that
+`A` on a session that already is archived needs no question, because that
 direction is the reversible one. A workspace row answers that a workspace has no
 archive at all, since `d` removes its registration rather than its sessions. If
 your access does not allow the operation, the card says it is not allowed here
@@ -461,7 +477,8 @@ rather than as a rule.
   suspended, `Ctrl+j`/`Ctrl+k` between the input box and the messages, a
   `pointerdown` into a field becoming insert, `i` making a session in the sidebar,
   the region following the user into a conversation, starting on the session the
-  app marks open, the leap's delete, archive and rename keys against fake services
+  app marks open, the leap's delete, archive and rename keys against fake services, the session search
+  that reaches a title no row is showing and opens it by the id the list published,
   that record what they were handed, and it renders each component once in every
   mode the leap card has, including the pill's standing legend — the four keys in
   normal mode, `Esc normal` in insert mode — and the fact that no re-render and no
@@ -614,3 +631,10 @@ Five mutations of this round's code were each caught by a named assertion: the
 cursor falling back to the open session, the observer publishing again, the focus
 listener publishing again, the pill narrating the last action, and the legend
 naming the mode.
+
+Seven more mutations of the session search were each caught by a named assertion:
+`/` opening the tree instead of the search, a catalog result losing the id the
+app published, the list dropping the rows the catalog does not know, a typed
+character never reaching the query, `Esc` leaving the search without putting the
+rows back, the archive key moved back to the lowercase `a`, and the mirrored
+`sessions.open` fallback swallowing every open.

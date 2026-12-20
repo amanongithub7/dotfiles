@@ -436,6 +436,9 @@ const calls = {
   renamedSession: [],
   started: [],
   opened: [],
+  // `sessions.open`, the mirrored fallback; `uiWorkspace.openSession` has its own
+  // list above, so a test can tell which face the leap reached for.
+  openedHere: [],
 }
 const serviceData = {
   items: [
@@ -493,6 +496,22 @@ const services = {
     },
   },
   sessions: {
+    // The app's session list, which is the one feed that knows about a session
+    // whose row is folded away: `z` has no row anywhere in this fake frame, and
+    // `s` is a subagent child, which is the other shape the list publishes.
+    list: {
+      getSnapshot: () => ({
+        byId: {
+          a: { id: 'a', displayTitle: 'session alpha', running: true },
+          b: { id: 'b', displayTitle: 'session beta' },
+          z: { id: 'z', displayTitle: 'zenith budget review' },
+          s: { id: 's', displayTitle: 'subagent child', origin: 'subagent' },
+        },
+      }),
+    },
+    open: (id) => {
+      calls.openedHere.push(id)
+    },
     // The app renames a session through its own reference, so the fake takes the
     // same three arguments and calls the operation it was handed.
     using: async (id, options, operation) =>
@@ -845,7 +864,7 @@ assert.equal(state.mode, 'leap', 'still on the list it just changed')
 // a on a live session asks, then archives through the app's own entry point.
 leapSelect(0)
 assert.equal(leapSelected().element, rowA)
-fireKey({ key: 'a', code: 'KeyA' })
+fireKey({ key: 'A', code: 'KeyA' })
 assert.equal(state.leapMode, 'confirm', 'archiving a live session asks first')
 fireKey({ key: 'y', code: 'KeyY' })
 await settle()
@@ -860,7 +879,7 @@ assert.deepEqual(
 serviceData.archivedSessionIds.push('b')
 leapSelect(1)
 assert.equal(leapSelected().element, rowB)
-fireKey({ key: 'a', code: 'KeyA' })
+fireKey({ key: 'A', code: 'KeyA' })
 await settle()
 assert.deepEqual(calls.unarchived, ['b'], 'a unarchives a session that already is archived')
 assert.equal(state.leapMode, 'browse', 'with no question in the way')
@@ -869,7 +888,7 @@ assert.equal(state.leapMode, 'browse', 'with no question in the way')
 // dialog offers, rather than a dead end.
 serviceData.refuseArchive = true
 leapSelect(0)
-fireKey({ key: 'a', code: 'KeyA' })
+fireKey({ key: 'A', code: 'KeyA' })
 fireKey({ key: 'y', code: 'KeyY' })
 await settle()
 assert.equal(state.leapMode, 'confirm', 'the refusal asks again instead of giving up')
@@ -935,7 +954,7 @@ assert.deepEqual(calls.renamedWorkspace, [{ id: 'w1', title: 'new name' }], 'and
 // answered.
 serviceData.deny.push('session:a:workspace/archiveSession')
 leapSelect(0)
-fireKey({ key: 'a', code: 'KeyA' })
+fireKey({ key: 'A', code: 'KeyA' })
 assert.equal(state.leapMode, 'browse', 'a denied operation never opens a question')
 assert.match(state.lastAction, /not allowed here/)
 serviceData.deny.length = 0
@@ -1433,6 +1452,9 @@ function reRenderRow(row) {
   // imperatively onto a live node is not on the redrawn one; only the remembered key
   // can put it back.
   clone.removeAttribute('data-vimnav-current')
+  // A redrawn row is drawn from the same props, so its label comes back with it;
+  // only the imperative cursor marker is missing.
+  clone.textContent = row.textContent
   clone.ownerDocument = document
   clone.parentElement = parent
   parent.children[parent.children.indexOf(row)] = clone
@@ -1517,6 +1539,116 @@ const legendAfter = JSON.stringify(hud.component({}))
 assert.equal(legendAfter, legendBefore, 'a publish leaves the status line exactly as it was')
 state.mode = 'normal'
 
+// --- The session search ------------------------------------------------------
+// The sidebar shows the rows the app chose to draw; the app's session list is
+// everything it knows. The search reads the list, so a title behind a fold is one
+// keystroke away, and a result with no row opens through the same call the app's
+// own rows make.
+startLayer()
+plugin.__vimnav.enterNormal('test')
+assert.equal(state.leapMode, 'browse', 'the layer starts with no leap on screen')
+
+const searched = plugin.__vimnav.leapSearchItems()
+assert.ok(
+  searched.some((item) => item.key === 'session:z' && item.element === null),
+  'a session the sidebar is not showing is still a result, with no row to open',
+)
+assert.ok(
+  searched.some(
+    (item) => item.key === 'session:a' && item.element !== null && sidebar.contains(item.element),
+  ),
+  'a session that is on screen keeps its row, so opening it still boxes it',
+)
+assert.ok(
+  searched.some((item) => item.kind === 'workspace'),
+  'and a row the list does not know about stays reachable rather than vanishing',
+)
+const child = searched.find((item) => item.key === 'session:s')
+assert.equal(child.tag, 'subagent', 'a subagent child is labelled as one')
+assert.equal(child.kind, 'session', 'while still counting as a session for archive and rename')
+
+// `/` in normal mode opens the leap already searching.
+const slash = fireKey({ key: '/', code: 'Slash' })
+assert.equal(slash.prevented, true, '/ belongs to the layer while it is armed')
+assert.equal(state.mode, 'leap', '/ opens the leap')
+assert.equal(state.leapMode, 'search', 'straight into the session search')
+assert.match(state.lastAction, /sessions — type part of a title/, 'and the line says what to do')
+
+// Typing narrows by title, and Backspace widens again.
+for (const character of 'zenith') {
+  fireKey({ key: character, code: `Key${character.toUpperCase()}` })
+}
+assert.equal(state.leapQuery, 'zenith', 'the query is the title fragment that was typed')
+assert.equal(plugin.__vimnav.leapSelected().key, 'session:z', 'and the match lands on the off-screen session')
+fireKey({ key: 'Backspace', code: 'Backspace' })
+assert.equal(state.leapQuery, 'zenit', 'Backspace erases one character')
+
+// Enter opens a result that has no row, through the app's own open call.
+plugin.__vimnav.beginSearch()
+plugin.__vimnav.leapSelect(
+  plugin.__vimnav.leapMatches().findIndex((item) => item.key === 'session:z'),
+)
+const openedBefore = calls.opened.length
+fireKey({ key: 'Enter', code: 'Enter' })
+await settle()
+assert.equal(calls.opened.length, openedBefore + 1, 'Enter opens the session the search selected')
+assert.equal(calls.opened[calls.opened.length - 1], 'z', 'by the id the list published')
+assert.deepEqual(calls.openedHere, [], 'and never through the mirrored fallback the app face makes unnecessary')
+assert.equal(state.mode, 'normal', 'with the leap closed behind it')
+
+// Esc goes back to the rows rather than out of the leap.
+plugin.__vimnav.beginSearch()
+fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.leapMode, 'browse', 'Esc in the search returns to the rows')
+assert.equal(state.leapQuery, '', 'with the query cleared')
+assert.equal(
+  state.leapTotal,
+  plugin.__vimnav.collectRows().length,
+  'and the list is the rows again, not the catalog',
+)
+
+// The same door from inside the leap, and the card says which mode it is in.
+plugin.__vimnav.openLeap()
+assert.equal(state.leapMode, 'browse', 'Space opens the tree first')
+fireKey({ key: '/', code: 'Slash' })
+assert.equal(state.leapMode, 'search', 'and / reaches the search without leaving the leap')
+const searchCard = JSON.stringify(leap.component({ useVimNavState: () => state }))
+assert.match(searchCard, /SEARCH/, 'the card names the mode it is in')
+assert.match(searchCard, /type part of a title/, 'and says what typing does')
+assert.match(searchCard, /zenith budget review/, 'the result column shows titles, including off-screen ones')
+assert.match(searchCard, /workspace climate runs/, 'and a row the catalog does not know is not hidden by the search')
+
+// Search mode is a text prompt, so a printable key types instead of firing a
+// command: while a query is being written, `A` is a capital letter and not the
+// archive key. The commands stay in browse, which is one Esc away.
+calls.archived.length = 0
+plugin.__vimnav.beginSearch()
+fireKey({ key: 'A', code: 'KeyA' })
+assert.equal(state.leapQuery, 'A', 'A is an ordinary title character while the query is being typed')
+assert.equal(calls.archived.length, 0, 'so the archive key does not fire inside the search')
+
+fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.leapQuery, '', 'Esc clears the query first, so a mistyped letter costs one key')
+assert.equal(state.leapMode, 'search', 'and the search is still on screen')
+fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.leapMode, 'browse', 'the next Esc puts the rows back')
+// A session the archive test above left archived would take the unarchive path,
+// so this block stands on one the fake list reports as live.
+serviceData.archivedSessionIds = serviceData.archivedSessionIds.filter((id) => id !== 'a')
+plugin.__vimnav.leapSelect(
+  plugin.__vimnav.leapMatches().findIndex((item) => item.key === 'session:a'),
+)
+assert.equal(plugin.__vimnav.leapSelected().key, 'session:a', 'on the row the app wrote the id on')
+calls.archived.length = 0
+fireKey({ key: 'A', code: 'KeyA' })
+assert.equal(state.leapMode, 'confirm', 'where A is the archive key again')
+assert.equal(state.leapAction.id, 'a', 'and the row id is the one the app wrote on it')
+fireKey({ key: 'n', code: 'KeyN' })
+assert.equal(state.leapAction, null, 'and the question is cancelled, leaving nothing pending')
+state.mode = 'normal'
+state.leapMode = 'browse'
+state.leapQuery = ''
+
 for (const entry of [hud, hints, help]) {
   const tree = entry.component({ useVimNavState: () => state })
   const nodes = []
@@ -1540,4 +1672,5 @@ console.log('Ctrl-j/Ctrl-k between the input box and the messages, a click into 
 console.log('i making a session in the sidebar, session j/k scrolling,')
 console.log('the keys following the user into a conversation, Esc stepping insert to normal to off,')
 console.log('mapped keys winning over a focused text field, Esc, transcript scroll,')
+console.log('the session search that reaches a title behind a fold and opens it by id,')
 console.log(`and component render (${rendered.join(', ')}, ${state.rowsLabel}).`)
