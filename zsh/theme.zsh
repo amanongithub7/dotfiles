@@ -163,6 +163,40 @@ _tn_fzf_base() {
   _tn_fzf_strip_colors "${_TN_FZF_BASE:-${FZF_DEFAULT_OPTS:-}}"
 }
 
+# Push the theme's environment onto the tmux SERVER.
+#
+# A pane gets its environment from the shell running inside it, and that shell
+# sources .zshrc, so it re-exports the corrected values and masks anything stale
+# underneath. Anything tmux launches ITSELF never gets that second chance:
+# `display-popup -E "tmux-sessionizer"` (tmux/tmux.conf:170) runs the command
+# directly, so it inherits the SERVER's environment with no interactive shell in
+# between. The server keeps whatever it captured when it started, because
+# FZF_DEFAULT_OPTS is not in tmux's default `update-environment` list. That is
+# how the sessionizer's fzf ended up painting `--color=bg:#c4c6c9` (a grey from
+# the pre-fix surface derivation) and honouring the theme's `--border=none`
+# while a plain fzf in a pane looked right.
+#
+# Writing the global environment here keeps the server in step with the slots,
+# so popups, `run-shell` commands and plugin scripts all see the active flavour.
+# It runs on every shell start (`_tn_apply` is called by the bootstrap) and on
+# every flavour change, which is the only moment the values can move.
+_tn_sync_tmux_env() {
+  command -v tmux >/dev/null 2>&1 || return 0
+  tmux list-sessions >/dev/null 2>&1 || return 0
+
+  # Buffered into one argv so the server is contacted once rather than five
+  # times; tmux treats a bare `;` argument as a command separator.
+  local -a args
+  local var
+  for var in FZF_DEFAULT_OPTS BAT_THEME BAT_THEME_LIGHT BAT_THEME_DARK EZA_CONFIG_DIR; do
+    [[ -n "${(P)var}" ]] || continue
+    (( ${#args} )) && args+=(';')
+    args+=('set-environment' '-g' "$var" "${(P)var}")
+  done
+  (( ${#args} )) && tmux "${args[@]}"
+  return 0
+}
+
 _tn_apply_env() {
   local flavour="$1" bat fzf_theme
 
@@ -202,6 +236,11 @@ _tn_apply_env() {
 
   export BAT_THEME_LIGHT="$(_tn_bat_theme "$(_tn_slot light)")"
   export BAT_THEME_DARK="$(_tn_bat_theme "$(_tn_slot dark)")"
+
+  # The exported values above only reach processes that inherit this shell's
+  # environment. tmux launches popups and run-shell commands with the SERVER's
+  # environment instead, so the server has to be told as well.
+  _tn_sync_tmux_env
 }
 
 # =============================================================== live ops ====

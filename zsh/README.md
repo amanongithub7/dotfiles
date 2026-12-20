@@ -36,6 +36,17 @@ own inherited value. The variable is exported, so appending to it stacked
 another copy of the base options in every nested shell, and any theme flags
 inherited from a parent shell survived in the "colour-free" base.
 
+A pane gets its environment from the shell running inside it, but a popup is
+launched by the tmux **server** and inherits the server's environment instead.
+The server captures these variables once when it starts and never refreshes them,
+because `FZF_DEFAULT_OPTS` is not in tmux's default `update-environment` list.
+`_tn_sync_tmux_env` therefore pushes `FZF_DEFAULT_OPTS`, `BAT_THEME`,
+`BAT_THEME_LIGHT`, `BAT_THEME_DARK` and `EZA_CONFIG_DIR` into the server's global
+environment on every shell start and every flavour change, and `tmux/tmux.conf`
+adds the same five names to `update-environment`. Before that, `C-o` — a
+`display-popup -E "tmux-sessionizer"` — ran fzf with a palette captured before
+the last switch, so its finder was grey while the same `fzf` in a pane was
+correct.
 
 It is a shell function rather than a script so that switching a flavour updates
 the environment of the shell you are already in — see
