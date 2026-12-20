@@ -24,9 +24,18 @@ theme auto                  # follow the macOS appearance
 theme status                # show pin, system appearance, and what is applied
 ```
 
-It is sourced from `.zshrc` *after* `FZF_DEFAULT_OPTS` is defined, because it
-captures that as the colour-free base and appends the active flavour's `--color`
-block. Sourcing it earlier would capture an empty base.
+It is sourced from `.zshrc` *after* `FZF_DEFAULT_OPTS` is defined, and it
+contributes only the active flavour's `--color=` tokens to that variable. The
+flavour's fzf file also carries folke's layout flags, which are deliberately
+discarded: sourcing them appended a second copy of every flag on top of the
+settings in `.zshrc`, and because later options win the theme's `--border=none`
+was silently overriding the user's `--border`.
+
+`.zshrc` assigns `FZF_DEFAULT_OPTS` outright rather than prefixing it with its
+own inherited value. The variable is exported, so appending to it stacked
+another copy of the base options in every nested shell, and any theme flags
+inherited from a parent shell survived in the "colour-free" base.
+
 
 It is a shell function rather than a script so that switching a flavour updates
 the environment of the shell you are already in — see

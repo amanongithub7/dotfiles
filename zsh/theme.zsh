@@ -174,15 +174,30 @@ _tn_apply_env() {
 
   fzf_theme="$DOTFILES/${TN_FZF[$flavour]}"
   if [[ -r "$fzf_theme" ]]; then
-    # Reset to the colour-free base BEFORE sourcing, so repeated switches do not
-    # stack --color options (fzf would honour the first, not the last).
+    # Take ONLY the --color= tokens from the flavour's fzf file.
     #
-    # The base is re-stripped here rather than trusted, because FZF_DEFAULT_OPTS
-    # is exported: a shell started from another shell inherits that shell's
-    # colours, and stripping once at capture time would freeze whatever the
-    # parent had into the base.
-    export FZF_DEFAULT_OPTS="$(_tn_fzf_base)"
-    source "$fzf_theme"
+    # Those files (folke's own for TokyoNight, rendered from his template for
+    # every other family) also carry layout options -- --layout=reverse,
+    # --border=none, --info=inline-right, --ansi and --highlight-line. Sourcing
+    # them appends a second copy of all of that on top of the settings the user
+    # wrote in .zshrc, and because later options win, the theme's --border=none
+    # was silently replacing the user's --border. Colours are the theme's
+    # business; layout is the user's.
+    #
+    # The file is sourced in a subshell with FZF_DEFAULT_OPTS emptied first, so
+    # the tokens collected are the file's own and not a stale set inherited from
+    # a parent shell (FZF_DEFAULT_OPTS is exported, so that inheritance is real).
+    local flav_colors
+    flav_colors="$(
+      FZF_DEFAULT_OPTS=""
+      source "$fzf_theme" >/dev/null 2>&1
+      print -rn -- "${FZF_DEFAULT_OPTS}" | tr ' \n' '\n\n' \
+        | grep -e '^--color=' | tr '\n' ' '
+    )"
+    # The base is re-stripped here rather than trusted, for the same reason:
+    # stripping once at capture time would freeze whatever the parent shell had
+    # into the base.
+    export FZF_DEFAULT_OPTS="$(_tn_fzf_base) ${flav_colors}"
   fi
 
   export BAT_THEME_LIGHT="$(_tn_bat_theme "$(_tn_slot light)")"
