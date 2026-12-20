@@ -23,10 +23,10 @@ end
 -- stays static and the `a` toggle key is not offered.
 local ANIMATE = true
 
--- With `ANIMATE` on, the gradient starts flowing as soon as the dashboard is
--- open and focused. Set this to `false` for the older behaviour, where the
--- animation stays idle until you press `a`.
-local AUTOSTART = true
+-- With `ANIMATE` on, the gradient is painted as soon as the dashboard is on
+-- screen, but it only *flows* once you press `a`. Set this to `true` if you
+-- would rather have it flowing from the moment the dashboard opens.
+local AUTOSTART = false
 
 -- Animation state for the dashboard header gradient. `base` holds one color per
 -- art row (symmetric cyan -> blue -> cyan so the wrap is seamless) and `phase`
@@ -102,7 +102,17 @@ end
 
 -- Start or stop the timer so it matches the current state.
 local function anim_sync()
-  if anim.enabled and anim.wanted and anim.focused and anim.n > 0 and dashboard_open() then
+  if not dashboard_open() then
+    anim_stop()
+    return
+  end
+  -- Repaint on every event. It is cheap while idle, and it repairs the header
+  -- after a ColorScheme re-apply (which resets SnacksDashboardHeader1..N) or
+  -- any other code that overwrites those groups. With `AUTOSTART` off this is
+  -- also what leaves the resting gradient on screen, so the colours are there
+  -- before the animation is ever started.
+  anim_apply()
+  if anim.enabled and anim.wanted and anim.focused and anim.n > 0 then
     anim_start()
   else
     anim_stop()
@@ -704,12 +714,22 @@ return {
     -- schedule so we win the race against snacks' own ColorScheme re-apply
     vim.api.nvim_create_autocmd("ColorScheme", {
       callback = function()
-        vim.schedule(set_picker_highlights)
+        vim.schedule(function()
+          set_picker_highlights()
+          -- the re-apply also resets the dashboard header groups, so put the
+          -- gradient back (this is the "colours were missing" repair path)
+          anim_sync()
+        end)
       end,
     })
     vim.api.nvim_create_autocmd("User", {
       pattern = "VeryLazy",
-      callback = set_picker_highlights,
+      callback = function()
+        set_picker_highlights()
+        -- the dashboard can be opened before the theme has settled; repaint
+        -- once the deferred events are done rather than waiting for a key
+        anim_sync()
+      end,
     })
     -- The dashboard events are the fast path; the window events are the safety
     -- net, because the gate for the timer is a live check of what is on screen
