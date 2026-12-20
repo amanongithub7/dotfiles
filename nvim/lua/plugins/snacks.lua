@@ -1,10 +1,13 @@
 -- Cyan -> blue gradient for the dashboard header art, sourced from the active
 -- Tokyo Night palette (see lua/config/theme-palette.lua). Returns
 -- one styled chunk per line; "\n" prefixes make snacks start a new row.
--- The gradient can flow downward on demand: a timer rotates the per-line
--- highlight groups while the dashboard is open and focused. It starts idle;
--- press `a` on the dashboard to toggle the animation (see `ANIMATE`, `anim`,
--- and the autocmds in `init`).
+-- The gradient flows while the dashboard is open and the UI is focused: a timer
+-- rotates the per-line highlight groups. Press `a` on the dashboard to stop and
+-- resume it (see `ANIMATE`, `AUTOSTART`, `anim`, and the autocmds in `init`).
+-- Whether the dashboard is open is read from the windows on every event instead
+-- of being trusted to the snacks dashboard events alone, because one missed or
+-- out-of-order event used to leave the timer switched off until something else
+-- re-opened the dashboard.
 local function hex_mix(a, b, t)
   local ar, ag, ab = tonumber(a:sub(2, 3), 16), tonumber(a:sub(4, 5), 16), tonumber(a:sub(6, 7), 16)
   local br, bg, bb = tonumber(b:sub(2, 3), 16), tonumber(b:sub(4, 5), 16), tonumber(b:sub(6, 7), 16)
@@ -17,21 +20,24 @@ local function hex_mix(a, b, t)
 end
 
 -- Set to `false` to opt out of the header animation completely: the gradient
--- stays static and the `a` toggle key is not offered. Leave `true` to allow the
--- animation on demand (it stays idle until you press `a`).
+-- stays static and the `a` toggle key is not offered.
 local ANIMATE = true
+
+-- With `ANIMATE` on, the gradient starts flowing as soon as the dashboard is
+-- open and focused. Set this to `false` for the older behaviour, where the
+-- animation stays idle until you press `a`.
+local AUTOSTART = true
 
 -- Animation state for the dashboard header gradient. `base` holds one color per
 -- art row (symmetric cyan -> blue -> cyan so the wrap is seamless) and `phase`
 -- is rotated through it on a timer to make the gradient flow. The timer only
--- runs when the feature is enabled, the user toggled it on (`wanted`), the
--- dashboard is open, and the UI is focused, so switching tmux sessions pauses it
+-- runs when the feature is enabled, the animation is wanted, a dashboard window
+-- is showing, and the UI is focused, so switching tmux sessions pauses it
 -- automatically.
 local anim = {
   enabled = ANIMATE,
-  wanted = false,
+  wanted = AUTOSTART,
   focused = true,
-  open = false,
   phase = 0,
   timer = nil,
   fps = 12,
@@ -58,8 +64,25 @@ local function anim_stop()
   end
 end
 
+-- Is a dashboard buffer showing in a window right now? The snacks events are not
+-- enough on their own: if `SnacksDashboardOpened` fires before this module has
+-- registered its handler, or `SnacksDashboardClosed` is missed, a cached flag
+-- disagrees with what is on screen. Reading the windows is authoritative.
+local function dashboard_open()
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    local buf = vim.api.nvim_win_get_buf(win)
+    if vim.b[buf].snacks_main or vim.bo[buf].filetype == "snacks_dashboard" then
+      return true
+    end
+  end
+  return false
+end
+
 local function anim_start()
-  if anim.timer or not anim.enabled or not anim.wanted or not anim.focused or not anim.open or anim.n == 0 then
+  if anim.timer or not anim.enabled or not anim.wanted or not anim.focused or anim.n == 0 then
+    return
+  end
+  if not dashboard_open() then
     return
   end
   anim.timer = vim.uv.new_timer()
@@ -75,7 +98,7 @@ end
 
 -- Start or stop the timer so it matches the current state.
 local function anim_sync()
-  if anim.enabled and anim.wanted and anim.focused and anim.open and anim.n > 0 then
+  if anim.enabled and anim.wanted and anim.focused and anim.n > 0 and dashboard_open() then
     anim_start()
   else
     anim_stop()
@@ -125,6 +148,9 @@ local function dashboard_header_gradient(item)
     anim.base[i] = hex_mix(from, to, 1 - math.abs(2 * t - 1))
   end
   anim.n = n
+  -- the timer needs `n`, so the first render is a start point too: the opening
+  -- event can arrive before the header has been drawn.
+  anim_sync()
   local out = {}
   for i, line in ipairs(lines) do
     local hl = "SnacksDashboardHeader" .. i
@@ -677,19 +703,23 @@ return {
       pattern = "VeryLazy",
       callback = set_picker_highlights,
     })
+    -- The dashboard events are the fast path; the window events are the safety
+    -- net, because the gate for the timer is a live check of what is on screen
+    -- (`dashboard_open`), not a cached flag.
     vim.api.nvim_create_autocmd("User", {
-      pattern = "SnacksDashboardOpened",
-      callback = function()
-        anim.open = true
-        anim_sync()
-      end,
+      pattern = { "SnacksDashboardOpened", "SnacksDashboardUpdate" },
+      callback = anim_sync,
     })
     vim.api.nvim_create_autocmd("User", {
       pattern = "SnacksDashboardClosed",
-      callback = function()
-        anim.open = false
-        anim_stop()
-      end,
+      callback = anim_stop,
+    })
+    vim.api.nvim_create_autocmd({ "BufEnter", "WinEnter", "WinClosed", "BufWipeout" }, {
+      callback = anim_sync,
+    })
+    vim.api.nvim_create_autocmd("FileType", {
+      pattern = "snacks_dashboard",
+      callback = anim_sync,
     })
     if ANIMATE then
       vim.api.nvim_create_autocmd("FocusGained", {
