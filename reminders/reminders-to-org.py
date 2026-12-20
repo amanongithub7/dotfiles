@@ -27,12 +27,16 @@ DEFAULT_OUT = "~/org/reminders.org"
 
 # One Apple event per reminder, because asking a specifier for a property in
 # bulk ("every reminder's name") returns an object without those functions here.
+# The list names are collected separately, so a list with no reminders at all
+# still reaches the org file.
 PROPERTIES_JXA = r"""
 const app = Application('Reminders');
 const lists = app.lists();
+const names = [];
 const out = [];
 for (let i = 0; i < lists.length; i++) {
   const listName = lists[i].name();
+  names.push(listName);
   const rs = lists[i].reminders();
   for (let j = 0; j < rs.length; j++) {
     const p = rs[j].properties();
@@ -50,7 +54,7 @@ for (let i = 0; i < lists.length; i++) {
     });
   }
 }
-JSON.stringify(out);
+JSON.stringify({ lists: names, reminders: out });
 """
 
 # Same data the long way: one Apple event per property. Slower, but it is what
@@ -58,9 +62,11 @@ JSON.stringify(out);
 PER_PROPERTY_JXA = r"""
 const app = Application('Reminders');
 const lists = app.lists();
+const names = [];
 const out = [];
 for (let i = 0; i < lists.length; i++) {
   const listName = lists[i].name();
+  names.push(listName);
   const rs = lists[i].reminders();
   for (let j = 0; j < rs.length; j++) {
     const r = rs[j];
@@ -80,7 +86,7 @@ for (let i = 0; i < lists.length; i++) {
     });
   }
 }
-JSON.stringify(out);
+JSON.stringify({ lists: names, reminders: out });
 """
 
 TAG_SAFE = re.compile(r"[^A-Za-z0-9_@#%]")
@@ -92,7 +98,7 @@ PERMISSION_HINT = (
 )
 
 
-def run_jxa(source: str) -> list[dict]:
+def run_jxa(source: str) -> dict:
     proc = subprocess.run(
         ["osascript", "-l", "JavaScript", "-e", source],
         capture_output=True,
@@ -104,18 +110,19 @@ def run_jxa(source: str) -> list[dict]:
     if not text:
         raise RuntimeError("osascript returned nothing")
     payload = json.loads(text)
-    if not isinstance(payload, list):
+    if not isinstance(payload, dict) or not isinstance(payload.get("reminders"), list):
         raise RuntimeError("unexpected payload from osascript")
     return payload
 
 
-def fetch(verbose: bool = False) -> list[dict]:
+def fetch(verbose: bool = False) -> tuple[list[dict], list[str]]:
     try:
-        return run_jxa(PROPERTIES_JXA)
+        payload = run_jxa(PROPERTIES_JXA)
     except Exception as exc:  # noqa: BLE001 - any failure means "use the slow path"
         if verbose:
             print(f"properties() read failed ({exc}); asking property by property", file=sys.stderr)
-    return run_jxa(PER_PROPERTY_JXA)
+        payload = run_jxa(PER_PROPERTY_JXA)
+    return payload["reminders"], [str(name) for name in payload.get("lists", [])]
 
 
 def heading_text(value: str) -> str:
@@ -144,9 +151,13 @@ def org_stamp(iso: str) -> str:
     return f"<{dt:%Y-%m-%d} {dt:%a} {dt:%H:%M}>"
 
 
-def render(rows: list[dict], include_completed: bool, generated_at: datetime) -> str:
+def render(rows: list[dict], list_names: list[str], include_completed: bool, generated_at: datetime) -> str:
     by_list: dict[str, list[dict]] = {}
+    names: dict[str, None] = {name: None for name in list_names}
     for row in rows:
+        # Every list gets a heading even when it has nothing to write, so the
+        # file mirrors the Reminders sidebar rather than only the busy lists.
+        names.setdefault(row.get("list") or "Reminders", None)
         if row["completed"] and not include_completed:
             continue
         by_list.setdefault(row.get("list") or "Reminders", []).append(row)
@@ -159,13 +170,15 @@ def render(rows: list[dict], include_completed: bool, generated_at: datetime) ->
         "# Editing a headline here does not change Reminders; the next run overwrites the file.",
         "",
     ]
-    for list_name in sorted(by_list, key=str.lower):
-        lines.append(f"* {heading_text(list_name)}")
-        tag = org_tag(list_name)
+    for list_name in sorted(names, key=str.lower):
         items = sorted(
-            by_list[list_name],
+            by_list.get(list_name, []),
             key=lambda row: (row["completed"], -row["priority"], heading_text(row["name"]).lower()),
         )
+        lines.append(f"* {heading_text(list_name)}")
+        tag = org_tag(list_name)
+        if not items:
+            lines.append("   # No open reminders in this list.")
         for row in items:
             state = "DONE" if row["completed"] else "TODO"
             lines.append(f"** {state} {org_priority(row['priority'])}{heading_text(row['name'])} {tag}".rstrip())
@@ -189,7 +202,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        rows = fetch(verbose=True)
+        rows, lists = fetch(verbose=True)
     except Exception as exc:  # noqa: BLE001 - report the permission hint for any failure
         print(f"{PERMISSION_HINT}\n(osascript said: {exc})", file=sys.stderr)
         return 1
@@ -197,8 +210,9 @@ def main() -> int:
     if args.only:
         wanted = {name.lower() for name in args.only}
         rows = [row for row in rows if (row.get("list") or "").lower() in wanted]
+        lists = [name for name in lists if name.lower() in wanted]
 
-    text = render(rows, args.all, datetime.now())
+    text = render(rows, lists, args.all, datetime.now())
     if args.stdout:
         print(text, end="")
         return 0
@@ -213,7 +227,7 @@ def main() -> int:
     opened = sum(1 for row in rows if not row["completed"])
     closed = sum(1 for row in rows if row["completed"])
     note = "" if args.all else " (completed items omitted; --all writes them too)"
-    print(f"{path}: {opened} open, {closed} completed{note}")
+    print(f"{path}: {opened} open, {closed} completed, {len(lists)} lists{note}")
     return 0
 
 
