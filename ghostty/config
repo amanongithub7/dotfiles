@@ -41,7 +41,7 @@ macos-icon = official
 macos-icon-frame = chrome
 
 # background
-background-opacity = 0.75
+background-opacity = 0.85
 background-blur = 90
 
 # cursor
