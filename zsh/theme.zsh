@@ -27,11 +27,22 @@
 #   $XDG_STATE_HOME/theme/dark       flavour id for the dark slot
 #   $XDG_STATE_HOME/theme/mode       legacy pin (night|storm|day) or "auto"
 #   $XDG_STATE_HOME/theme/resolved   flavour last actually applied
+#   $XDG_STATE_HOME/theme/propagated flavour last pushed to the other tools
+#
+# `resolved` and `propagated` are deliberately separate. Applying a flavour to the
+# shell you are sitting in is cheap, so it happens on every shell start; pushing it
+# to gitui, lazygit, yazi, Zotero, the TUI, the prompt and the borders writes files
+# and restarts processes, so that has to happen once per flavour change rather than
+# once per shell. Recording what was last pushed is what lets a NEW shell discover
+# that the appearance flipped while no prompt was on screen -- a full-screen program
+# in the foreground suppresses precmd for hours -- and repair it, which is the bug
+# that left lazygit and gitui on the dark flavour in light mode on 2026-12-20.
 
 : "${DOTFILES:=$HOME/dotfiles}"
 typeset -g _TN_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/theme"
 typeset -g _TN_MODE_FILE="$_TN_STATE/mode"
 typeset -g _TN_RESOLVED_FILE="$_TN_STATE/resolved"
+typeset -g _TN_PROPAGATED_FILE="$_TN_STATE/propagated"
 typeset -g _TN_LIGHT_FILE="$_TN_STATE/light"
 typeset -g _TN_DARK_FILE="$_TN_STATE/dark"
 typeset -g _TN_SYS_SEEN=""
@@ -492,6 +503,16 @@ _tn_propagate() {
   _tn_set_zotero
   _tn_set_tui "$_TN_MODE"
   _tn_reload_borders
+  # Record what was pushed, so `_tn_sync_needed` can tell the tools are already
+  # on this flavour and a second shell does not restart the borders a second time.
+  mkdir -p "$_TN_STATE"
+  print -r -- "$_TN_MODE" >| "$_TN_PROPAGATED_FILE"
+}
+
+# True when the tools are sitting on a different flavour from the one this shell
+# has resolved. A missing marker counts as "never pushed", which is also true.
+_tn_sync_needed() {
+  [[ "$(cat "$_TN_PROPAGATED_FILE" 2>/dev/null)" != "${_TN_MODE:-}" ]]
 }
 
 _tn_apply() {
@@ -719,6 +740,16 @@ _tn_apply
 # run `theme` again.
 _tn_set_ghostty "$_TN_MODE"
 
+# Ghostty is the only tool cheap enough to rewrite on every shell start. The rest
+# -- gitui, lazygit, yazi, Zotero, the TUI, the prompt and the borders -- write
+# files or restart processes, so they are pushed only when the marker says they
+# are behind. Without this the appearance can flip while a full-screen program
+# suppresses precmd, nothing notices, and the next shell to start still leaves
+# gitui and lazygit on the old flavour: `resolved` gets updated here by
+# `_tn_apply`, but `_tn_apply` does not propagate, so the marker is the only
+# thing that knows the difference.
+_tn_sync_needed && _tn_propagate
+
 # Keep every already-open shell in step with the theme, and in auto mode also
 # notice a system appearance change. Throttled so the `defaults` fork is not paid
 # on every prompt.
@@ -746,6 +777,9 @@ if (( $+functions[add-zsh-hook] )); then
     local stamp; stamp="$(_tn_state_stamp)"
     if [[ "$stamp" != "${_TN_STAMP:-}" ]]; then
       _tn_apply
+      # Another shell re-resolved the flavour, so push it to the tools as well.
+      # The marker guard also stops several shells repeating the work.
+      _tn_sync_needed && _tn_propagate
     fi
 
     # The appearance only matters while the mode is pinned to auto.
@@ -754,9 +788,11 @@ if (( $+functions[add-zsh-hook] )); then
     [[ "$sys" == "$_TN_SYS_SEEN" ]] && return 0
     typeset -g _TN_SYS_SEEN="$sys"
     _tn_apply
-    # Full propagation: ghostty follows the pair on its own, but yazi,
-    # Zotero, the borders and the prompt still need re-applying.
-    _tn_propagate
+    # Full propagation: ghostty follows the pair on its own, but gitui, lazygit,
+    # yazi, Zotero, the TUI, the prompt and the borders still need re-applying.
+    # The guard means that of the several shells which see this flip, only the
+    # first to notice does the work.
+    _tn_sync_needed && _tn_propagate
   }
   add-zsh-hook precmd _tn_precmd 2>/dev/null
 fi
