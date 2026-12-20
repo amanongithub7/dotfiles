@@ -103,6 +103,21 @@ _tn_resolve_mode() {
   esac
 }
 
+# A cheap fingerprint of everything that DECIDES a flavour: the pin and the two
+# slots, concatenated. `resolved` is deliberately left out because it is an
+# output of `_tn_apply` rather than an input; a shell has to recompute the
+# flavour from the slots in order to follow a switch, and copying the last
+# written value would track the file rather than the theme.
+#
+# This is three small file reads, which is why an already-open shell can afford
+# to check it on a timer instead of forking `defaults` on every prompt.
+_tn_state_stamp() {
+  local f
+  for f in "$_TN_MODE_FILE" "$_TN_LIGHT_FILE" "$_TN_DARK_FILE"; do
+    if [[ -r "$f" ]]; then print -rn -- "$(<"$f")|"; else print -rn -- "-|"; fi
+  done
+}
+
 # ============================================================ identifiers ====
 
 _tn_bat_theme()     { print -r -- "${TN_BAT[$1]:-${TN_DISPLAY[$1]:-$1}}" }
@@ -452,6 +467,9 @@ _tn_apply() {
   mkdir -p "$_TN_STATE"
   print -r -- "$flavour" >| "$_TN_RESOLVED_FILE"
   typeset -g _TN_MODE="$flavour"
+  # Remember the state this shell has applied, so the precmd hook can tell when
+  # another shell has moved it.
+  typeset -g _TN_STAMP="$(_tn_state_stamp)"
 }
 
 # ================================================================= public ====
@@ -667,27 +685,44 @@ _tn_apply
 # run `theme` again.
 _tn_set_ghostty "$_TN_MODE"
 
-# In auto mode, notice a system appearance change in shells that are already
-# open. Throttled so the `defaults` fork is not paid on every prompt.
-if [[ "$(_tn_pinned_mode)" == auto ]]; then
-  autoload -Uz add-zsh-hook 2>/dev/null
-  if (( $+functions[add-zsh-hook] )); then
-    typeset -g _TN_SYS_CHECK_AT=0
-    typeset -g _TN_SYS_SEEN="$(_tn_system_mode)"
+# Keep every already-open shell in step with the theme, and in auto mode also
+# notice a system appearance change. Throttled so the `defaults` fork is not paid
+# on every prompt.
+#
+# `theme` is a shell FUNCTION, so running it can only change the environment of
+# the single shell it ran in. Every other open shell keeps whatever
+# FZF_DEFAULT_OPTS, BAT_THEME and EZA_CONFIG_DIR it exported earlier, which is
+# how a fzf picker ends up painting the previous flavour while the terminal
+# around it is already on the new one. Comparing the state stamp below is what
+# makes those shells follow along, and it costs three small file reads rather
+# than a subprocess, so it can afford to run on a timer.
+autoload -Uz add-zsh-hook 2>/dev/null
+if (( $+functions[add-zsh-hook] )); then
+  typeset -g _TN_SYS_CHECK_AT=0
+  typeset -g _TN_SYS_SEEN="$(_tn_system_mode)"
 
-    _tn_precmd() {
-      [[ "$(_tn_pinned_mode)" == auto ]] || return 0
-      local now=$EPOCHSECONDS
-      (( now - _TN_SYS_CHECK_AT < 5 )) && return 0
-      typeset -g _TN_SYS_CHECK_AT=$now
-      local sys; sys="$(_tn_system_mode)"
-      [[ "$sys" == "$_TN_SYS_SEEN" ]] && return 0
-      typeset -g _TN_SYS_SEEN="$sys"
+  _tn_precmd() {
+    local now=$EPOCHSECONDS
+    (( now - _TN_SYS_CHECK_AT < 5 )) && return 0
+    typeset -g _TN_SYS_CHECK_AT=$now
+
+    # Another shell switched the flavour, so recompute this shell's from the new
+    # state and re-export the environment. `_tn_apply` records the new stamp, so
+    # this settles after exactly one pass.
+    local stamp; stamp="$(_tn_state_stamp)"
+    if [[ "$stamp" != "${_TN_STAMP:-}" ]]; then
       _tn_apply
-      # Full propagation: ghostty follows the pair on its own, but yazi,
-      # Zotero, the borders and the prompt still need re-applying.
-      _tn_propagate
-    }
-    add-zsh-hook precmd _tn_precmd 2>/dev/null
-  fi
+    fi
+
+    # The appearance only matters while the mode is pinned to auto.
+    [[ "$(_tn_pinned_mode)" == auto ]] || return 0
+    local sys; sys="$(_tn_system_mode)"
+    [[ "$sys" == "$_TN_SYS_SEEN" ]] && return 0
+    typeset -g _TN_SYS_SEEN="$sys"
+    _tn_apply
+    # Full propagation: ghostty follows the pair on its own, but yazi,
+    # Zotero, the borders and the prompt still need re-applying.
+    _tn_propagate
+  }
+  add-zsh-hook precmd _tn_precmd 2>/dev/null
 fi

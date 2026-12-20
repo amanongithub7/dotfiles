@@ -52,3 +52,17 @@ It is a shell function rather than a script so that switching a flavour updates
 the environment of the shell you are already in — see
 [themes/README.md](../themes/README.md).
 
+Being a function also means it can only reach **one** shell. Every other open
+shell keeps the `FZF_DEFAULT_OPTS`, `BAT_THEME` and `EZA_CONFIG_DIR` it exported
+when it started, so an fzf picker in an older shell painted the previous flavour
+while the terminal around it had already moved on. `_tn_precmd` therefore
+compares `_tn_state_stamp` — a fingerprint of the pin and the two slot files —
+against the stamp that shell last applied, and re-runs `_tn_apply` when they
+differ. `resolved` is deliberately not part of the fingerprint, because it is an
+output of `_tn_apply` rather than an input: a shell has to recompute the flavour
+from the slots to follow a switch, and copying the last written value would
+track the file instead of the theme. The check is three small file reads,
+throttled to once every five seconds, and it now runs whether the mode is pinned
+or `auto`; only the appearance half stays behind an `auto` test, because that is
+the half that forks `defaults`.
+
