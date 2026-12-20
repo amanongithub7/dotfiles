@@ -363,7 +363,13 @@ globalThis.MouseEvent = class MouseEvent {
     Object.assign(this, init)
   }
 }
+/** Every observer the layer opens, so a mutation can be replayed without a render. */
+const observers = []
 globalThis.MutationObserver = class MutationObserver {
+  constructor(callback) {
+    this.callback = callback
+    observers.push(this)
+  }
   observe() {}
   disconnect() {}
 }
@@ -937,22 +943,16 @@ serviceData.deny.length = 0
 fireKey({ key: 'x', code: 'KeyX' })
 assert.equal(state.mode, 'normal', 'the leap closes again after the actions')
 
-// Every registered component renders without throwing, in hint mode so the
-// label layer actually draws instead of returning null.
-startLayer()
-fireKey({ key: 'f', code: 'KeyF' })
-// The pill is the flash that says what just happened while a screen is open: in
-// a quiet normal mode it draws nothing at all, and when it does draw it must stay
-// on one translucent line instead of wrapping under the composer. The component
-// reads the module state rather than its props, and the flash timer cannot run
-// under this stub, so the quiet case is the real normal mode and the drawn case is
-// the hint screen the block above opened.
+// Every registered component renders without throwing. The status line is a
+// standing legend rather than a flash of what just happened: it draws in normal
+// and in insert mode, it names no mode and describes none, and it stays on one
+// translucent line instead of wrapping under the composer. Nothing in it reads
+// `publishedAt`, which is what used to make it blink whenever the app rendered or
+// focus moved.
 startLayer()
 assert.equal(state.mode, 'normal', 'the quiet mode is normal')
-assert.equal(hud.component({}), null, 'a quiet normal mode draws no pill')
-fireKey({ key: 'f', code: 'KeyF' })
 const pill = hud.component({})
-assert.equal(pill.props['data-vimnav-ui'], 'hud', 'an open mode draws the pill')
+assert.equal(pill.props['data-vimnav-ui'], 'hud', 'normal mode draws the legend')
 assert.equal(pill.props.style.position, 'fixed', 'inside a fixed full-window wrapper')
 assert.equal(pill.props.style.inset, 0, 'that covers the window')
 // The wrapper is a plain div, so walk the tree rather than collecting only the
@@ -971,6 +971,32 @@ walkPill(pill)
 const pillRow = pillNodes.find((node) => node.props && node.props.style && node.props.style.whiteSpace === 'nowrap')
 assert.ok(pillRow, 'holding one row')
 assert.match(pillRow.props.style.background, /transparent/, 'over a translucent ground')
+const normalLegend = JSON.stringify(pill)
+// The rendered entry, not a bare substring: `whiteSpace` in the pill's own style
+// contains "Space" too.
+assert.match(normalLegend, /\["Space"\]/, 'the legend names the leap key')
+assert.match(normalLegend, /\["leap"\]/, 'and what it opens')
+assert.match(normalLegend, /\["f"\]/, 'the hint key')
+assert.match(normalLegend, /\["hints"\]/, 'and what it opens')
+assert.match(normalLegend, /\["\?"\]/, 'the help key')
+assert.match(normalLegend, /\["keys"\]/, 'and what it opens')
+assert.doesNotMatch(normalLegend, /\["NORMAL"\]|\["INSERT"\]|\["OFF"\]/, 'with no mode word riding in it')
+assert.doesNotMatch(normalLegend, /j\/k/, 'and no description of the mode')
+assert.match(normalLegend, /--dsw-alias-state-warn-primary/, 'drawn in the normal accent')
+// Insert mode is one key wide, because there is only one thing to say in it: the
+// way back to normal.
+state.mode = 'insert'
+const insertLegend = JSON.stringify(hud.component({}))
+assert.match(insertLegend, /\["Esc"\]/, 'insert offers the way back')
+assert.match(insertLegend, /\["normal"\]/, 'and names the mode it returns to')
+assert.doesNotMatch(insertLegend, /\["Space"\]|\["leap"\]/, 'without the normal-mode keys')
+assert.match(insertLegend, /--dsw-alias-brand-primary/, 'and in the insert accent')
+// The screens that already speak for themselves draw no legend of their own.
+state.mode = 'hint'
+assert.equal(hud.component({}), null, 'the hint labels speak for themselves')
+state.mode = 'help'
+assert.equal(hud.component({}), null, 'the key list speaks for itself')
+state.mode = 'normal'
 assert.equal(leap.component({ useVimNavState: () => state }), null, 'and the leap card is closed here')
 
 // Every mode of the leap card draws, including the question the action keys add
@@ -1439,6 +1465,57 @@ fireKey({ key: 'h', code: 'KeyH' })
 const closedAgain = reRenderRow(redrawn)
 plugin.__vimnav.ensureCursor()
 assert.ok(closedAgain.hasAttribute('data-vimnav-current'), 'and a collapsed row keeps it through its key as well')
+
+// --- The list re-sorts under the cursor -------------------------------------
+// The app orders a Workspace's sessions by how recently each one answered, and it
+// rebuilds the rows as that order changes. The cursor has to stay on the session
+// the user is standing on: falling back to the row the app has open would strand a
+// session that just answered, so it could only be reached by walking *up* to it.
+startLayer()
+plugin.__vimnav.stepWindow(-1)
+plugin.__vimnav.setCursor(rowA)
+assert.ok(rowA.hasAttribute('data-vimnav-current'), 'the cursor can stand on a session that is not the open one')
+assert.equal(rowB.hasAttribute('data-vimnav-current'), false, 'which is what tells the two apart')
+const resorted = reRenderRow(rowA)
+plugin.__vimnav.ensureCursor()
+assert.ok(resorted.hasAttribute('data-vimnav-current'), 'a re-sorted row keeps the cursor on its own session')
+assert.equal(rowB.hasAttribute('data-vimnav-current'), false, 'instead of dropping back to the session the app has open')
+assert.equal(plugin.__vimnav.cursorKeyOf(), 'session:a', 'and the rememberance is the row key, not the node')
+
+// The row leaves the DOM entirely: the cursor falls back inside the window it was
+// already in, so a row that disappears cannot move the keys into the session.
+sidebar.children.splice(sidebar.children.indexOf(resorted), 1)
+resorted.parentElement = null
+plugin.__vimnav.ensureCursor()
+assert.equal(plugin.__vimnav.cursorKeyOf(), 'session:b', 'a row that is gone leaves the cursor in the list, not in the session')
+assert.equal(state.region, 'left', 'and the keys stay in that window')
+// Put the fixture back the way the rest of the file expects to find it.
+sidebar.appendChild(resorted)
+
+// --- Nothing publishes on its own -------------------------------------------
+// The app renders constantly while a session streams, and it moves focus with it.
+// The status line used to re-animate on every one of those, which is what made it
+// blink every few seconds; a mutation and a focus move must now publish nothing.
+// `settle` drains microtasks; the observer debounces on a real timer, so this
+// waits past it instead.
+const waitPastDebounce = () => new Promise((resolve) => setTimeout(resolve, 220))
+const stampBefore = state.publishedAt
+for (const observer of observers) observer.callback()
+await waitPastDebounce()
+assert.equal(state.publishedAt, stampBefore, 'a re-render alone publishes nothing')
+fireDocument('focusin', composer)
+assert.equal(state.publishedAt, stampBefore, 'and the app moving focus to the box publishes nothing either')
+
+// --- The legend is the same line whatever just happened ----------------------
+// The pill narrated the last action and re-animated on every publish; both are
+// gone, so publishing cannot change what the bar draws. Insert mode is the mode
+// the old pill drew in, which is where a regression would show first.
+state.mode = 'insert'
+const legendBefore = JSON.stringify(hud.component({}))
+plugin.__vimnav.publish('a keystroke just happened')
+const legendAfter = JSON.stringify(hud.component({}))
+assert.equal(legendAfter, legendBefore, 'a publish leaves the status line exactly as it was')
+state.mode = 'normal'
 
 for (const entry of [hud, hints, help]) {
   const tree = entry.component({ useVimNavState: () => state })

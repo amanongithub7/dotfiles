@@ -348,6 +348,12 @@ window.__ModuleLoader__.load({
     const CURSOR_ATTRIBUTE = 'data-vimnav-current'
 
     let cursorElement = null
+    // The row the cursor is on, by name rather than by node. The app re-sorts a
+    // Workspace's sessions by how recently each one answered and rebuilds the rows
+    // as it does, so the element under the cursor is replaced with a different node
+    // holding the same session. Remembering the key is what keeps the cursor on
+    // that session while the list moves around it.
+    let cursorKey = ''
 
     const ROW_KEY_ATTRIBUTE = 'data-row-key'
     const EXPANDED_ATTRIBUTE = 'aria-expanded'
@@ -444,10 +450,14 @@ window.__ModuleLoader__.load({
         cursorElement.removeAttribute?.(CURSOR_ATTRIBUTE)
         cursorElement = null
       }
+      cursorKey = ''
     }
 
     function setCursor(element) {
-      if (cursorElement === element) return
+      if (cursorElement === element) {
+        if (element !== null && element !== undefined) cursorKey = rowKeyOf(element)
+        return
+      }
       // Placing the cursor deliberately is what the remembered fold key was for, so
       // it retires here. Without this a row folded earlier keeps steering the cursor:
       // `C-h` into the list would land on the open session and the next `j` would
@@ -456,6 +466,7 @@ window.__ModuleLoader__.load({
       clearCursor()
       cursorElement = element
       if (element !== null && element !== undefined) {
+        cursorKey = rowKeyOf(element)
         element.setAttribute?.(CURSOR_ATTRIBUTE, '')
         element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
       }
@@ -480,6 +491,13 @@ window.__ModuleLoader__.load({
       return currentSessionRow(rows) || rows[0] || null
     }
 
+    /** The rows of one window: the left list, the session, or the right column. */
+    function rowsInWindow(rows, where) {
+      const root = where === 'right' ? rightSidebarRoot() : where === 'left' ? leftSidebarRoot() : null
+      if (root === null || root === undefined) return rows
+      return rows.filter((row) => root.contains(row))
+    }
+
     function ensureCursor() {
       const rows = collectRows()
       state.rows = rows
@@ -495,7 +513,22 @@ window.__ModuleLoader__.load({
           return rows
         }
       }
-      if (cursorElement !== null && !rows.includes(cursorElement)) clearCursor()
+      if (cursorElement !== null && !rows.includes(cursorElement)) {
+        // The app rebuilt the row rather than moving it. The session under the
+        // cursor is still the same session, so the cursor follows its key instead
+        // of falling back to whichever row the app happens to be showing: a
+        // re-sort used to put the cursor back on the open session, which left a
+        // session that had just answered sitting above the cursor and reachable
+        // only by walking up to it. When the row is gone for good the cursor falls
+        // back inside the *window* it was in, so losing a row still cannot move
+        // the keys into another column.
+        const wanted = cursorKey
+        clearCursor()
+        const same = wanted === '' ? undefined : rows.find((row) => rowKeyOf(row) === wanted)
+        const home = same === undefined ? rowsInWindow(rows, state.region) : []
+        const landing = same !== undefined ? same : home.length > 0 ? home[0] : startRow(rows)
+        if (landing !== null && landing !== undefined) setCursor(landing)
+      }
       if (cursorElement === null && rows.length > 0) setCursor(startRow(rows))
       return rows
     }
@@ -2723,54 +2756,63 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // The legend is the keys and their one-word meanings, in the order the hand
+    // meets them, and insert mode is a single key wide because there is only one
+    // thing to say in it.
+    const LEGEND_NORMAL = [
+      ['Space', 'leap'],
+      ['f', 'hints'],
+      ['?', 'keys'],
+    ]
+    const LEGEND_INSERT = [['Esc', 'normal']]
+
     /**
-     * The status pill: one translucent line at the top centre of the window. It
-     * used to live in the composer dock, which is a narrow strip, so the legend
-     * wrapped there and pushed the composer's own row around. Now that the layer
-     * is always on, the pill is not furniture: in normal mode it shows itself for
-     * a moment after something happened and then leaves, and the mode label in the
-     * composer dock is what carries the state the rest of the time.
+     * One accent colour per reading of the mode, resolved by the theme that is up.
+     *
+     * Insert is the app's brand accent, the same blue the caret mode reads in.
+     * Normal is the theme's warning amber pulled toward the theme's own text colour,
+     * because the theme authors that amber once for both themes and `#f59e0b` is
+     * about 2:1 against the light background: mixing it toward the text colour
+     * darkens it on the light theme and lightens it on the dark one, so a single
+     * declaration stays legible in both. At 65% that lands on `#9c6926` in the light
+     * theme (4.7:1 on the `#fff` base) and `#f9c07d` in the dark one (11.1:1 on
+     * `#151517`). Off is the theme's secondary label grey, which is its legible
+     * grey, unlike `state-idle-primary`, which is a light grey on a light theme by
+     * design because it is meant to read as disabled chrome.
+     */
+    const INSERT_ACCENT = 'var(--dsw-alias-brand-primary, #4c8dff)'
+    const NORMAL_ACCENT =
+      'color-mix(in oklab, var(--dsw-alias-state-warn-primary, #f59e0b) 65%, var(--dsw-alias-label-primary, #eaeaea))'
+    const OFF_ACCENT = 'var(--dsw-alias-label-secondary, #8a8a8a)'
+
+    function modeAccent(view) {
+      if (view.suspended) return OFF_ACCENT
+      return view.mode === 'insert' ? INSERT_ACCENT : NORMAL_ACCENT
+    }
+
+    /**
+     * The status line: one translucent pill at the top centre of the window.
+     *
+     * It is a standing legend rather than a narration. The earlier pill re-animated
+     * on every `publish`, and the layer publishes whenever the app renders or focus
+     * moves — which is every few seconds while a session streams — so a bar whose
+     * job was to say what just happened blinked constantly. Nothing here reads
+     * `publishedAt`: the line is the same line in the same place for as long as the
+     * mode holds, it names no mode and describes none, and the mode word itself
+     * stays in the badge under the composer, where the last key's outcome is also
+     * kept as that badge's tooltip.
      */
     function HudLayer() {
       const view = useVimNavState()
-      const [recent, setRecent] = React.useState(false)
-      const stamp = view.publishedAt
-      React.useEffect(() => {
-        if (stamp === 0) return undefined
-        setRecent(true)
-        const timer = window.setTimeout(() => setRecent(false), 2600)
-        return () => window.clearTimeout(timer)
-      }, [stamp])
       if (!OPTIONS.hud) return null
-      // The leap draws its own card above this spot and carries its own legend.
-      if (view.mode === 'leap') return null
-      if (view.suspended === false && view.mode === 'normal' && recent !== true) return null
-
-      const state =
-        view.suspended
-          ? 'off'
-          : view.mode === 'hint'
-            ? `hint · ${view.hintTyped || 'type a label'}`
-            : view.mode === 'help'
-              ? 'help'
-              : view.mode === 'insert'
-                ? 'insert'
-                : 'normal'
-      // The pill has to say where the keys are going, because the same two keys
-      // mean different things in a column and in the session.
-      const focusNote =
-        view.suspended
-          ? 'C-Space takes the keys back'
-          : view.mode === 'insert'
-            ? 'insert · Esc returns to normal'
-          : view.region === 'session'
-            ? view.focus === 'transcript'
-              ? 'messages · j/k scroll · C-j to the input box · i to type'
-              : 'input box · normal · i to type · C-k to the messages'
-            : ''
-      const keys = view.suspended
-        ? 'C-Space to return'
-        : `${view.rowsLabel} · j/k · Space leap · f hints · ? keys`
+      if (view.ready !== true) return null
+      // The leap draws its own card above this spot and carries its own legend, the
+      // hint labels are drawn on the targets themselves, the help screen is already
+      // a full list, and a suspended layer says so in the badge under the composer.
+      if (view.suspended) return null
+      if (view.mode === 'leap' || view.mode === 'hint' || view.mode === 'help') return null
+      const legend = view.mode === 'insert' ? LEGEND_INSERT : LEGEND_NORMAL
+      const accent = modeAccent(view)
 
       // Two levels, like the hint labels and the leap: a fixed full-window
       // wrapper carries the z-index that keeps the overlay above the
@@ -2819,30 +2861,19 @@ window.__ModuleLoader__.load({
               height: '7px',
               flexShrink: 0,
               borderRadius: '50%',
-              background: 'var(--dsw-alias-brand-primary, #4c8dff)',
+              background: accent,
             },
           }),
-          h('span', { style: { fontWeight: 600 } }, 'vim-nav'),
-          h('span', { style: { opacity: 0.85 } }, state),
-          view.lastAction
-            ? h(
-                'span',
-                {
-                  style: {
-                    opacity: 0.7,
-                    minWidth: 0,
-                    maxWidth: '36ch',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  },
-                },
-                view.lastAction,
-              )
-            : null,
-          focusNote
-            ? h('span', { style: { color: 'var(--dsw-alias-brand-primary, #4c8dff)' } }, focusNote)
-            : null,
-          h('span', { style: { opacity: 0.45, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } }, keys),
+          // Each entry is its own pair: the key in the mode's accent, the word it
+          // stands for in the quiet grey the ground already carries.
+          legend.map(([key, meaning]) =>
+            h(
+              'span',
+              { key, style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
+              h('span', { style: { fontWeight: 600, color: accent } }, key),
+              h('span', { style: { opacity: 0.6 } }, meaning),
+            ),
+          ),
         ),
       )
     }
@@ -2873,34 +2904,19 @@ window.__ModuleLoader__.load({
               : view.mode === 'leap'
                 ? 'LEAP'
                 : 'NORMAL'
-      const title = view.suspended
+      const where = view.suspended
         ? 'the layer is suspended · C-Space takes the keys back'
         : view.mode === 'insert'
           ? 'the keys go to the composer · Esc returns to normal'
           : view.region === 'session'
             ? `the keys go to the ${view.focus === 'transcript' ? 'messages' : 'input box'} · i types`
             : `the keys go to the ${view.region === 'right' ? 'right' : 'left'} sidebar · i makes a session`
-      // Three readings, three theme tokens, so the badge keeps its contrast on either
-      // background without the layer knowing which theme is up. Insert is the app's
-      // brand accent, which is the blue the caret's mode already reads in; normal is
-      // its warning amber, pulled toward the theme's own text colour because the theme
-      // authors that amber once for both themes and #f59e0b on a light background is
-      // about 2:1 against white — the mix darkens it there and lightens it on a dark
-      // background, so one declaration stays readable in both. At 65% it lands on
-      // #9c6926 in the light theme (4.7:1 on the #fff base) and #f9c07d in the dark one
-      // (11.1:1 on #151517), which is readable and still visibly amber in both. Off is
-      // the secondary
-      // label grey, which is the theme's legible grey, unlike its disabled-chrome
-      // `state-idle-primary`, which is a light grey on a light theme by design.
-      const insertAccent = 'var(--dsw-alias-brand-primary, #4c8dff)'
-      const normalAccent =
-        'color-mix(in oklab, var(--dsw-alias-state-warn-primary, #f59e0b) 65%, var(--dsw-alias-label-primary, #eaeaea))'
-      const offAccent = 'var(--dsw-alias-label-secondary, #8a8a8a)'
-      const accent = view.suspended
-        ? offAccent
-        : view.mode === 'insert'
-          ? insertAccent
-          : normalAccent
+      // The pill no longer narrates what the last key did, so the badge's tooltip is
+      // where that line lives now: hovering the mode reads back why the layer refused.
+      const title = view.lastAction === '' ? where : `${where}\n${view.lastAction}`
+      // One accent per reading, declared once above and shared with the pill's dot,
+      // so the two places that show the mode can never disagree about it.
+      const accent = modeAccent(view)
       return h(
         'span',
         {
@@ -3050,9 +3066,12 @@ window.__ModuleLoader__.load({
             if (composerOwns(target)) {
               // The application moved focus to the composer by itself (a session
               // opened, a panel closed). The mode does not change; the caret goes.
+              // Nothing is published here: this fires whenever the app re-focuses
+              // the composer, which during a streaming session is every few
+              // seconds, and the line it used to announce was the reason the status
+              // bar blinked.
               setCaretHidden(true)
               markFocusedElement()
-              publish('input box · normal — i to type')
               return
             }
             state.mode = 'insert'
@@ -3097,16 +3116,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => {
           const listener = (event) => handleKeyDown(event)
           window.addEventListener('keydown', listener, true)
-          // Focus moves without a keystroke, and the pill reports what the layer is
-          // standing in front of, so that line is refreshed on focus.
-          const onFocus = () => {
-            if (state.suspended === false) publish()
-          }
-          window.addEventListener('focusin', onFocus, true)
-          return () => {
-            window.removeEventListener('keydown', listener, true)
-            window.removeEventListener('focusin', onFocus, true)
-          }
+          return () => window.removeEventListener('keydown', listener, true)
         }),
       )
 
@@ -3114,6 +3124,10 @@ window.__ModuleLoader__.load({
       // mode markers on the elements the app has just replaced: a session that
       // opens mid-stream rebuilds the composer, and a caret rule that is not
       // re-applied would leave a blinking caret in a mode that does not type.
+      //
+      // Nothing is published from here. Every streamed token mutates the DOM, so a
+      // publish in this observer re-rendered the mode label and re-flashed the pill
+      // every few seconds for as long as a session was answering.
       disposers.push(
         ctx.effect(() => {
           let timer = 0
@@ -3125,7 +3139,6 @@ window.__ModuleLoader__.load({
               ensureCursor()
               if (state.mode === 'normal') setCaretHidden(true)
               markFocusedElement()
-              publish()
             }, 150)
           })
           observer.observe(document.body, { childList: true, subtree: true })
@@ -3192,6 +3205,7 @@ window.__ModuleLoader__.load({
         toggleOf,
         ensureCursor,
         setCursor,
+        cursorKeyOf: () => cursorKey,
         focusComposer,
         focusComposerNormal,
         focusTranscript,

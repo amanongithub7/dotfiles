@@ -13,7 +13,7 @@ table below is live until you type, which makes the window mouseless by default 
 the mouse the exception rather than the switch. The keys land where you already are
 rather than at the top of the sidebar: on the row the app marks as the open session,
 and once a conversation is on screen `j`/`k` read that instead, which is what the
-pill's `left`, `session` or `right` label reports.
+badge's tooltip reports as `left`, `session` or `right`.
 
 `Ctrl+Space` is the panic switch rather than the entry: one press hands the
 application every mapped key and the badge reads `OFF`, and one press takes them
@@ -84,12 +84,14 @@ fixed hex, so whichever theme is active supplies the values and the layer never
 has to know which one is up. A ring marks the half of the
 session that has the keys: solid on the input box, dashed on the messages, drawn
 on the scrollport rather than on a turn because a turn is replaced with every
-streamed token. The pill at the top of the window is not a standing label any more:
-it flashes for a couple of seconds with the last thing the layer did — `input box ·
-normal · i to type · C-k to the messages`, `messages · j/k scroll · C-j to the input
-box · i to type`, `insert · Esc returns to normal`, `off · C-Space takes the keys
-back` — so the same two keys never change meaning without saying so, and a quiet
-normal mode draws nothing over the window at all.
+streamed token. The pill at the top of the window is a standing legend rather than
+a report: `Space leap · f hints · ? keys` while normal mode holds the keys, and
+`Esc normal` in insert mode, which is the only thing there is to say while a field
+has them. It names no mode and describes none, because the badge under the composer
+already carries the mode word, and the last thing the layer did is that badge's
+tooltip. Nothing in it reads the publish timestamp: the layer publishes whenever the
+app renders or focus moves, which during a streaming session is every few seconds,
+and a bar that re-animated on each of those blinked continuously.
 
 `Esc` steps back one level per press: from insert it returns to normal mode with
 the box still focused and the caret hidden, and from hint, help or the leap it
@@ -122,7 +124,7 @@ swallows typed letters, so a label letter can no longer land in the field.
 The layer tracks one extra piece of state, the region: the left sidebar, the
 session in the middle, or the right column. It exists because the same two keys
 have to mean two things, walking a list in a column and reading a conversation in
-a session, and because the pill can then say which one it is.
+a session, and because the badge's tooltip can then say which one it is.
 
 The three are treated as Neovim windows, and the rule that follows from that is
 the one this plugin settled on last: **within a window the plain keys act on it,
@@ -147,7 +149,19 @@ instead of at the top of it, and `j`/`k` walk sessions and workspaces from there
 The step is the same whether it came from `Enter` on that row or from `Ctrl+l`:
 opening a session and stepping right onto it both land the keys on the session
 with the cursor on its row, which is why `Ctrl+l` from the list takes two presses
-to reach the right column. The one case that is not normal mode is a text field that
+to reach the right column.
+
+The cursor remembers the **row key** rather than the node it sits on. The app orders
+a Workspace's sessions by how recently each one answered and rebuilds the rows as
+that order changes, so the element under the cursor is replaced by a different object
+holding the same session. Following the key keeps the cursor on the session being
+read while the list moves around it, which is what stops a session that has just
+answered from ending up above the cursor and reachable only by walking *up* to it; a
+row that disappears altogether falls back inside the window it was in, so a lost row
+still cannot move the keys into another column. `state.followKey` is the same idea
+for the narrower case of a row the layer itself redrew by folding it.
+
+The one case that is not normal mode is a text field that
 is not the composer: starting with a dialog input focused goes straight to insert
 mode, because taking the keys there would eat what the dialog is for, and `i` gives
 that field its caret back rather than pulling the focus into a composer behind the
@@ -441,15 +455,17 @@ rather than as a rule.
   its filter, marks and history, mapped keys winning over a focused text field,
   `Esc` released to the application in normal mode and consumed in every other
   mode, the transcript scroll, the window chords and the plain keys that stay
-  inside one window, a row redrawn under the cursor, normal and
+  inside one window, a row redrawn under the cursor, a row re-sorted under it,
+  normal and
   insert modes with the caret hidden and the badge drawn and reading `OFF` while
   suspended, `Ctrl+j`/`Ctrl+k` between the input box and the messages, a
   `pointerdown` into a field becoming insert, `i` making a session in the sidebar,
   the region following the user into a conversation, starting on the session the
   app marks open, the leap's delete, archive and rename keys against fake services
   that record what they were handed, and it renders each component once in every
-  mode the leap card has, including the pill's one-line translucent geometry and
-  its absence in a quiet normal mode.
+  mode the leap card has, including the pill's standing legend — the four keys in
+  normal mode, `Esc normal` in insert mode — and the fact that no re-render and no
+  focus move publishes anything.
 - `cordis.patch.yml` — the loader row. The row id is the loader key, so it must
   not change between installs.
 - `README.md` — this file, including the measurements above.
@@ -563,3 +579,38 @@ their arguments rather than the app's willingness to answer them. If a service
 is absent, or refuses because the session is running work, the card reports the
 refusal in the footer instead of failing silently, so the first live use will
 show which of the two it was.
+
+## The re-sort under the cursor, and a status line that stopped blinking
+
+Both of these came out of the same stretch of live use, and the blinking had two
+causes rather than one.
+
+The list the cursor walks is re-ordered by the app, because a Workspace's sessions
+are sorted by how recently each one answered and the rows are rebuilt as that order
+changes. The cursor used to hold the *node*, so a rebuilt row dropped it, and the
+fallback was the row the app has open — which left the session that had just
+answered sitting somewhere above the user, reachable only by walking up to it. The
+cursor now holds the row *key*: the node is replaced, the key is not, so the cursor
+stays on the session being read and `j`/`k` carry on from where the user is. A row
+that is gone for good falls back inside the window it was in rather than into
+another column.
+
+The blinking bar had two sources, and both of them were the layer publishing when
+nothing had been asked of it. The mutation observer published after its own 150 ms
+debounce, and a streaming session mutates the DOM continuously, so the pill
+re-animated every few seconds for as long as a reply was arriving; the `focusin`
+listener published whenever the application moved focus by itself, which is after
+most renders. Neither publishes now, and the observer still does its actual work —
+re-reading the rows, re-applying the caret rule and the focus marker.
+
+The bar itself is no longer a report. It used to flash the last action for 2.6
+seconds, which is what made it both loud and blinking; it is now a standing legend
+that says only the keys — `Space leap · f hints · ? keys` in normal mode, `Esc
+normal` in insert mode — with no mode word and no description of the mode, because
+the badge under the composer already carries the mode word and the last action is
+that badge's tooltip.
+
+Five mutations of this round's code were each caught by a named assertion: the
+cursor falling back to the open session, the observer publishing again, the focus
+listener publishing again, the pill narrating the last action, and the legend
+naming the mode.
