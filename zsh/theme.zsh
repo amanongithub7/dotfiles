@@ -429,6 +429,39 @@ _tn_set_zotero() {
   python3 "$script" >/dev/null 2>&1 || true
 }
 
+# The DeepSeek Harness TUI (`dsh --profile dsh-tui`) decides light or dark from a
+# single OSC 11 background query sent once at startup, with a 400 ms timeout, and
+# every failure path -- no querier, timeout, or a reply that is not a colour --
+# lands on its DARK palette. Nothing answers OSC 11 inside Neovim's :terminal or
+# under this tmux setup, so the TUI would otherwise paint near-white text on a
+# light background forever. It reads ~/.dsh-tui/theme.json once at startup, so a
+# already-running TUI keeps its old theme until it is restarted; the file is
+# rewritten here on every apply, which at least means the next start is right.
+_tn_set_tui() {
+  local mode="${TN_MODE[$1]:-}"
+  [[ -n "$mode" ]] || return 0
+  local dir="$HOME/.dsh-tui"
+  [[ -d "$dir" ]] || return 0
+
+  # The two names below are the TUI's own custom-theme files, generated from the
+  # light and dark slots by themes/render_tui.py. They exist because the built-in
+  # light palette cannot be used as-is: its promptBorder is #ABC2EC and its
+  # subtle grey #A6ADBA, both too faint on white. Regenerating them here means
+  # the TUI tracks the slots the way every other tool does.
+  local render="$DOTFILES/themes/render_tui.py"
+  [[ -r "$render" ]] && command -v python3 >/dev/null 2>&1 &&
+    python3 "$render" >/dev/null 2>&1
+
+  # Fall back to the built-in name rather than naming a file that is not there:
+  # an unavailable theme makes the TUI warn and re-run its own auto-detection,
+  # which is the broken path this exists to avoid.
+  local theme="dotfiles-$mode"
+  [[ -r "$dir/themes/$theme.json" ]] || theme="$mode"
+
+  printf '{\n  "theme": "%s"\n}\n' "$theme" >| "$dir/theme.json" 2>/dev/null
+  return 0
+}
+
 _tn_reload_borders() {
   # launchd owns the process (borders/LaunchAgents/com.aman.jankyborders.plist).
   # Kickstart it rather than spawning our own copy: two instances would both try
@@ -457,6 +490,7 @@ _tn_propagate() {
   _tn_reload_p10k
   _tn_set_yazi
   _tn_set_zotero
+  _tn_set_tui "$_TN_MODE"
   _tn_reload_borders
 }
 
