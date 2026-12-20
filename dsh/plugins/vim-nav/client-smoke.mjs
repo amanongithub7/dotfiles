@@ -29,6 +29,15 @@ class FakeElement {
     this.tagName = tag.toUpperCase()
     this.attributes = { ...attributes }
     this.children = []
+    // A real node is reachable both ways, and `childNodes` is the one the layer
+    // walks when it reads the composer's draft, so the fake keeps them the same
+    // list rather than growing a second one.
+    Object.defineProperty(this, 'childNodes', {
+      get: () => this.children,
+      set: (value) => {
+        this.children = value
+      },
+    })
     this.parentElement = null
     this.ownerDocument = null
     this.isConnected = true
@@ -44,18 +53,31 @@ class FakeElement {
     this.dispatched = []
     // Inline styles are how the layer hides the caret in normal mode, so the fake
     // keeps what was written and what it overwrote.
-    this.style = {
-      values: new Map(),
-      setProperty(name, value) {
-        this.values.set(name, value)
-      },
-      removeProperty(name) {
-        this.values.delete(name)
-      },
-      getPropertyValue(name) {
-        return this.values.has(name) ? this.values.get(name) : ''
-      },
-    }
+    this.style = (() => {
+      const values = new Map()
+      const store = {
+        setProperty: (name, value) => values.set(name, value),
+        removeProperty: (name) => values.delete(name),
+        getPropertyValue: (name) => (values.has(name) ? values.get(name) : ''),
+        get values() {
+          return values
+        },
+      }
+      // A real style object is one store whether the layer writes
+      // `style.display = 'none'` or `style.setProperty('display', ...)`, so the
+      // fake sends both through the same map instead of only the second one.
+      return new Proxy(store, {
+        set: (target, property, value) => {
+          if (typeof property === 'string' && property in target === false) values.set(property, String(value))
+          else target[property] = value
+          return true
+        },
+        get: (target, property) => {
+          if (typeof property === 'string' && property in target) return target[property]
+          return values.has(property) ? values.get(property) : ''
+        },
+      })
+    })()
   }
   getAttribute(name) {
     return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null
@@ -197,6 +219,73 @@ function matches(element, parts) {
   return false
 }
 
+/* ---------------------------------------------------------------- *
+ * Text, ranges and the selection, because the composer is a real
+ * contenteditable in the app and its cursor travels through them.
+ * ---------------------------------------------------------------- */
+
+/** A text node. It is an element too, so every existing tree walk still works. */
+class FakeText extends FakeElement {
+  constructor(data) {
+    super('#text')
+    this.nodeType = 3
+    this.data = data
+  }
+}
+
+/** A collapsed range is how the layer reads and writes a caret. */
+class FakeRange {
+  constructor() {
+    this.startContainer = null
+    this.startOffset = 0
+    this.endContainer = null
+    this.endOffset = 0
+  }
+  setStart(node, offset) {
+    this.startContainer = node
+    this.startOffset = offset
+    return this
+  }
+  setEnd(node, offset) {
+    this.endContainer = node
+    this.endOffset = offset
+    return this
+  }
+  collapse() {
+    this.endContainer = this.startContainer
+    this.endOffset = this.startOffset
+  }
+  /** A caret box: the bar is drawn from this, not from the whole field. */
+  getBoundingClientRect() {
+    return { width: 1, height: 18, top: 40, left: 10 + this.startOffset, right: 11 + this.startOffset, bottom: 58 }
+  }
+  toString() {
+    return ''
+  }
+}
+
+class FakeSelection {
+  constructor() {
+    this.ranges = []
+  }
+  get rangeCount() {
+    return this.ranges.length
+  }
+  getRangeAt(index) {
+    return this.ranges[index]
+  }
+  removeAllRanges() {
+    this.ranges = []
+  }
+  addRange(range) {
+    this.ranges = [range]
+  }
+}
+
+const selection = new FakeSelection()
+/** Every edit the layer asked the editor to perform. */
+const execCommands = []
+
 const body = new FakeElement('body')
 const documentElement = new FakeElement('html')
 /** Style elements the layer inserts, so the cursor rule can be asserted. */
@@ -213,6 +302,24 @@ const document = {
   },
   querySelector: (selector) => body.querySelector(selector),
   querySelectorAll: (selector) => body.querySelectorAll(selector),
+  createRange: () => new FakeRange(),
+  /**
+   * The editor's own edit path. The layer never writes text itself; it selects and
+   * asks the editor, which is the only way an edit survives a reconciling render.
+   */
+  execCommand: (name) => {
+    execCommands.push(name)
+    const range = selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+    if (name !== 'delete' || range === null) return false
+    const node = range.startContainer
+    if (node === null || node.nodeType !== 3 || node !== range.endContainer) return false
+    const from = Math.min(range.startOffset, range.endOffset)
+    const to = Math.max(range.startOffset, range.endOffset)
+    if (to <= from) return false
+    node.data = `${node.data.slice(0, from)}${node.data.slice(to)}`
+    selection.removeAllRanges()
+    return true
+  },
   // The layer listens for `focusin` on the document to notice a click into a
   // field, so the fake has to keep the listener and be able to fire it.
   listeners: new Map(),
@@ -278,9 +385,35 @@ const transcript = add('main', { 'data-vimnav-transcript': '', 'data-conversatio
 transcript.scrollHeight = 2000
 transcript.clientHeight = 400
 const button = add('button', { 'aria-label': 'send' }, 'Send')
-const composer = add('textarea', { 'data-composer-input': '' })
+// The app's composer is a Lexical contenteditable, so the fake is one too: a
+// paragraph holding a text node, which is where the layer reads its draft from.
+const composer = add('div', { 'data-composer-input': '', role: 'textbox', 'aria-multiline': 'true' })
+composer.isContentEditable = true
 const clickLog = []
 button.onEvent = (event) => clickLog.push(event.type)
+
+/** The first line's text node, so a test can read what the draft became. */
+let draftText = new FakeText('')
+
+/** Set the draft the way a render would, one paragraph per line. */
+function setDraft(value) {
+  const paragraphs = String(value)
+    .split('\n')
+    .map((line) => {
+      const paragraph = new FakeElement('p')
+      paragraph.ownerDocument = document
+      const text = new FakeText(line)
+      text.ownerDocument = document
+      paragraph.children = [text]
+      text.parentElement = paragraph
+      paragraph.parentElement = composer
+      return paragraph
+    })
+  composer.children = paragraphs
+  draftText = paragraphs[0].children[0]
+  return paragraphs
+}
+setDraft('')
 
 /* ---------------------------------------------------------------- *
  * A very small React, plus the window and the event bus.
@@ -338,6 +471,7 @@ const window = {
     pointerEvents: 'auto',
     overflowY: 'scroll',
   }),
+  getSelection: () => selection,
   setTimeout,
   clearTimeout,
   requestAnimationFrame: (fn) => setTimeout(fn, 0),
@@ -736,8 +870,11 @@ assert.equal(result.prevented, false, 'a second Esc goes through to the applicat
 assert.equal(state.suspended, false, 'which leaves the layer in place')
 assert.equal(state.mode, 'normal', 'still in normal mode')
 
-// The transcript keys scroll the scroller they found.
+// The transcript keys scroll the scroller they found. Ctrl-k is how the focus
+// gets there now that the input box owns the keys whenever it is focused.
 startLayer()
+fireKey({ key: 'k', code: 'KeyK', ctrlKey: true })
+assert.equal(state.focus, 'transcript', 'Ctrl-k moves the focus to the messages')
 transcript.scrollCalls.length = 0
 fireKey({ key: 'G', code: 'KeyG' })
 assert.ok(transcript.scrollCalls.length > 0, 'G scrolls the transcript')
@@ -1649,6 +1786,170 @@ state.mode = 'normal'
 state.leapMode = 'browse'
 state.leapQuery = ''
 
+/* ------------------------------------------------------------------ *
+ * A Vim cursor inside the input box.
+ *
+ * The composer is the one surface the layer does not own: the draft belongs to
+ * the editor, so every motion is a read of the live selection and every edit is
+ * one range handed back to the editor to apply.
+ * ------------------------------------------------------------------ */
+
+const VN = plugin.__vimnav
+state.suspended = false
+
+// Enter sends, so Enter is the last insert key there is: a box that empties
+// right after one means the message went out, and the layer returns to normal by
+// itself rather than leaving the reader in a mode they did not choose.
+setDraft('a message')
+state.mode = 'insert'
+state.region = 'session'
+state.focus = 'composer'
+fireKey({ key: 'Enter', code: 'Enter' })
+assert.equal(state.mode, 'insert', 'Enter itself is the field key, so the mode has not moved yet')
+setDraft('')
+await new Promise((resolve) => setTimeout(resolve, 260))
+assert.equal(state.mode, 'normal', 'an emptied box after an Enter is a sent message')
+assert.equal(state.lastAction, 'sent · normal — i to type again', 'and the pill says how to get back')
+
+// An empty box is not a send, so the mode is left exactly as it was.
+state.mode = 'insert'
+setDraft('')
+fireKey({ key: 'Enter', code: 'Enter' })
+await new Promise((resolve) => setTimeout(resolve, 260))
+assert.equal(state.mode, 'insert', 'Enter on an empty box is not a send')
+
+setDraft('the quick brown fox')
+VN.setComposerCaret(0)
+VN.focusComposerNormal()
+assert.equal(state.mode, 'normal', 'the input box holds the keys in normal mode')
+assert.equal(state.focus, 'composer', 'with the focus on the composer')
+assert.equal(VN.composerCursorVisible(), true, 'so the Vim cursor is up')
+
+const bar = VN.composerBarElement()
+assert.equal(bar.parentElement, body, 'the bar lives in the document rather than inside the editor')
+assert.equal(bar.style.getPropertyValue('display'), 'block', 'and it is visible')
+assert.equal(bar.style.getPropertyValue('top'), '40px', 'on the caret line')
+assert.equal(bar.style.getPropertyValue('left'), '10px', "at the caret's own column")
+assert.equal(bar.style.getPropertyValue('height'), '18px', 'sized to the line')
+
+fireKey({ key: 'l', code: 'KeyL' })
+assert.equal(VN.composerCaret().index, 1, 'l steps one character to the right')
+assert.equal(bar.style.getPropertyValue('left'), '11px', 'and the bar follows it')
+assert.equal(state.region, 'session', 'l does not leave the window')
+fireKey({ key: 'w', code: 'KeyW' })
+assert.equal(VN.composerCaret().index, 4, 'w jumps to the start of the next word')
+fireKey({ key: 'e', code: 'KeyE' })
+assert.equal(VN.composerCaret().index, 8, 'e to the end of that word')
+fireKey({ key: '$', code: 'Digit4' })
+assert.equal(VN.composerCaret().index, 19, '$ to the end of the line')
+fireKey({ key: '0', code: 'Digit0' })
+assert.equal(VN.composerCaret().index, 0, '0 back to the start of the line')
+fireKey({ key: 'h', code: 'KeyH' })
+assert.equal(VN.composerCaret().index, 0, 'h at the start of the line stays put')
+fireKey({ key: 'w', code: 'KeyW' })
+fireKey({ key: 'b', code: 'KeyB' })
+assert.equal(VN.composerCaret().index, 0, 'b walks back to the start of the word')
+
+// One line has nowhere to step down to, so j keeps scrolling the messages.
+transcript.scrollTop = 0
+fireKey({ key: 'j', code: 'KeyJ' })
+assert.ok(transcript.scrollTop > 0, 'j still scrolls the messages while the draft is one line')
+
+execCommands.length = 0
+fireKey({ key: 'x', code: 'KeyX' })
+assert.equal(execCommands.join(','), 'delete', 'x asks the editor to delete the selection')
+assert.equal(draftText.data, 'he quick brown fox', 'and the character under the cursor is gone')
+assert.equal(VN.composerCaret().index, 0, 'with the cursor where the deletion happened')
+
+// Several lines give j and k something of their own to do.
+setDraft('alpha\nbeta')
+VN.setComposerCaret(2)
+fireKey({ key: 'j', code: 'KeyJ' })
+assert.equal(VN.composerCaret().index, 8, 'j steps down a line in a multi-line draft')
+fireKey({ key: 'k', code: 'KeyK' })
+assert.equal(VN.composerCaret().index, 2, 'and k steps back up')
+fireKey({ key: 'G', code: 'KeyG' })
+assert.equal(VN.composerCaret().index, 10, 'G to the end of the draft')
+fireKey({ key: 'g', code: 'KeyG' })
+fireKey({ key: 'g', code: 'KeyG' })
+assert.equal(VN.composerCaret().index, 0, 'g g back to the start of the draft')
+
+// i and its relatives start typing where the cursor is, and Esc is the way back.
+setDraft('the quick brown fox')
+VN.setComposerCaret(2)
+fireKey({ key: 'i', code: 'KeyI' })
+assert.equal(state.mode, 'insert', 'i types from the cursor')
+assert.equal(VN.composerCaret().index, 2, 'leaving the caret where the cursor was')
+assert.equal(bar.style.getPropertyValue('display'), 'none', 'and the bar withdrawn')
+fireKey({ key: 'Escape', code: 'Escape' })
+assert.equal(state.mode, 'normal', 'Esc is the way back to normal')
+assert.equal(VN.composerCursorVisible(), true, 'with the cursor again')
+assert.equal(bar.style.getPropertyValue('display'), 'block', 'and the bar back on the line')
+fireKey({ key: 'a', code: 'KeyA' })
+assert.equal(state.mode, 'insert', 'a types after the cursor')
+assert.equal(VN.composerCaret().index, 3, 'one character along from it')
+fireKey({ key: 'Escape', code: 'Escape' })
+VN.setComposerCaret(0)
+fireKey({ key: 'A', code: 'KeyA' })
+assert.equal(VN.composerCaret().index, 19, 'A types at the end of the line')
+fireKey({ key: 'Escape', code: 'Escape' })
+VN.setComposerCaret(2)
+fireKey({ key: 'I', code: 'KeyI' })
+assert.equal(VN.composerCaret().index, 0, 'I types at the start of the line')
+fireKey({ key: 'Escape', code: 'Escape' })
+
+// The chords are still the only way between windows, and the cursor leaves with
+// the focus rather than lingering where it was.
+setDraft('hello world')
+VN.setComposerCaret(0)
+VN.focusComposerNormal()
+assert.equal(bar.style.getPropertyValue('display'), 'block', 'the bar is up before the chord')
+fireKey({ key: 'l', code: 'KeyL', ctrlKey: true })
+assert.equal(state.region, 'right', 'Ctrl-l is the window to the right')
+assert.equal(VN.composerCursorVisible(), false, 'and the cursor goes with the focus')
+assert.equal(bar.style.getPropertyValue('display'), 'none', 'so the bar is withdrawn')
+fireKey({ key: 'h', code: 'KeyH', ctrlKey: true })
+assert.equal(state.region, 'session', 'Ctrl-h steps back through the session')
+fireKey({ key: 'k', code: 'KeyK', ctrlKey: true })
+assert.equal(state.focus, 'transcript', 'Ctrl-k is the messages')
+fireKey({ key: 'j', code: 'KeyJ', ctrlKey: true })
+assert.equal(state.focus, 'composer', 'and Ctrl-j is back in the input box')
+assert.equal(VN.composerCursorVisible(), true, 'with the cursor again')
+
+// A plain field has no paragraphs to walk, so the motions read and write its
+// selection instead. This is the fallback path, not the one the app uses.
+composer.removeAttribute('data-composer-input')
+composer.removeAttribute('role')
+composer.isContentEditable = false
+const field = add('textarea', { 'data-composer-input': '' })
+field.value = 'abcdef'
+field.selectionStart = 0
+field.selectionEnd = 0
+field.setSelectionRange = (start, end) => {
+  field.selectionStart = start
+  field.selectionEnd = end
+}
+selection.removeAllRanges()
+VN.focusComposerNormal()
+assert.equal(VN.composerDraft().text, 'abcdef', 'the draft is read from the field value')
+assert.equal(VN.composerCaret().index, 0, 'and the cursor from its selection')
+fireKey({ key: 'l', code: 'KeyL' })
+assert.equal(field.selectionStart, 1, 'l moves the field caret')
+fireKey({ key: '$', code: 'Digit4' })
+assert.equal(field.selectionStart, 6, '$ is the end of the line')
+VN.setComposerCaret(1)
+fireKey({ key: 'x', code: 'KeyX' })
+assert.equal(field.value, 'acdef', 'x deletes the character under the cursor in a plain field')
+assert.equal(field.selectionStart, 1, 'leaving the caret where the deletion happened')
+
+// Put the contenteditable back, because the render checks below need it.
+field.parentElement = null
+body.children = body.children.filter((node) => node !== field)
+composer.setAttribute('data-composer-input', '')
+composer.setAttribute('role', 'textbox')
+composer.isContentEditable = true
+setDraft('')
+
 for (const entry of [hud, hints, help]) {
   const tree = entry.component({ useVimNavState: () => state })
   const nodes = []
@@ -1672,5 +1973,6 @@ console.log('Ctrl-j/Ctrl-k between the input box and the messages, a click into 
 console.log('i making a session in the sidebar, session j/k scrolling,')
 console.log('the keys following the user into a conversation, Esc stepping insert to normal to off,')
 console.log('mapped keys winning over a focused text field, Esc, transcript scroll,')
+console.log('the Vim cursor in the composer: its motions, its bar, and the Enter that ends insert,')
 console.log('the session search that reaches a title behind a fold and opens it by id,')
 console.log(`and component render (${rendered.join(', ')}, ${state.rowsLabel}).`)

@@ -103,6 +103,10 @@ window.__ModuleLoader__.load({
       // focus marker and the bottom-bar mode label read, and what `C-k`/`C-j`
       // and `i` move.
       focus: 'composer', // 'composer' | 'transcript'
+      // The Vim cursor inside the input box, as an index into the draft's
+      // flattened characters. The bar is drawn from it and every motion writes
+      // it, so `null` means the layer has not placed it since it took the keys.
+      cursor: null,
     }
 
     function subscribe(listener) {
@@ -947,6 +951,8 @@ window.__ModuleLoader__.load({
         // dialog open and typing into nothing.
         state.mode = 'insert'
         state.region = 'session'
+        state.cursor = null
+        hideComposerBar()
         setCaretHidden(false)
         markFocusedElement()
         publish('insert — typing in the field that has the focus · Esc returns to normal')
@@ -964,6 +970,8 @@ window.__ModuleLoader__.load({
       state.mode = 'insert'
       state.region = 'session'
       state.focus = 'composer'
+      state.cursor = null
+      hideComposerBar()
       setCaretHidden(false)
       markFocusedElement()
       publish('insert — a message can be typed · Esc returns to normal')
@@ -988,6 +996,15 @@ window.__ModuleLoader__.load({
 
     /** The element marked as focused in normal mode. */
     let focusedElement = null
+
+    /**
+     * The Vim cursor's bar, and the timers that watch for a send. They live here
+     * rather than beside the cursor code because `markFocusedElement` is the seam
+     * every mode change already goes through, and the bar is placed or withdrawn
+     * from there.
+     */
+    let caretBar = null
+    let sendWatch = []
 
     /**
      * Raised while the layer focuses something itself. `focus()` fires `focusin`
@@ -1107,6 +1124,10 @@ window.__ModuleLoader__.load({
     }
 
     function markFocusedElement() {
+      // The Vim cursor in the input box belongs to the focus this function is
+      // about to mark, so it is placed or withdrawn here instead of at each of the
+      // callers that move the keys.
+      positionComposerBar()
       let target = null
       let kind = ''
       if (state.suspended === false && state.region === 'session') {
@@ -1129,6 +1150,7 @@ window.__ModuleLoader__.load({
       state.sequence = ''
       setCaretHidden(true)
       markFocusedElement()
+      syncComposerCursor()
       publish(message || 'normal')
     }
 
@@ -1148,6 +1170,7 @@ window.__ModuleLoader__.load({
       state.focus = 'composer'
       setCaretHidden(true)
       markFocusedElement()
+      syncComposerCursor()
       publish('input box · normal — i to type, j/k to scroll, Esc leaves')
     }
 
@@ -1174,8 +1197,377 @@ window.__ModuleLoader__.load({
       state.mode = 'normal'
       state.region = 'session'
       state.focus = 'transcript'
+      state.cursor = null
+      hideComposerBar()
       markFocusedElement()
       publish('messages · j/k scroll · C-j back to the input box · i to type')
+    }
+
+    /* ------------------------------------------------------------------ *
+     * A Vim cursor inside the composer.
+     *
+     * The composer is a contenteditable owned by Lexical, so its draft lives in
+     * text nodes and every change has to travel through the live Selection. The
+     * cursor is one bar drawn outside the editor, because a node appended inside
+     * the Lexical root is reconciled away on the next render.
+     * ------------------------------------------------------------------ */
+
+    function composerSurface() {
+      const input = composerInput()
+      if (input === null || input === undefined) return null
+      const tag = typeof input.tagName === 'string' ? input.tagName : ''
+      return tag === 'TEXTAREA' || tag === 'INPUT' ? null : input
+    }
+
+    /**
+     * The draft, flattened: one string, plus one caret point per character. A
+     * `<br>` and a block boundary both read as a newline, so a Lexical document
+     * becomes the text a user typed and `points.length === text.length + 1` holds.
+     */
+    function composerDraft() {
+      const surface = composerSurface()
+      if (surface === null) {
+        const field = composerInput()
+        const value = field !== null && field !== undefined && typeof field.value === 'string' ? field.value : ''
+        return { surface: null, field, text: value, points: null }
+      }
+      const characters = []
+      const points = []
+      const visit = (node) => {
+        const children = Array.isArray(node.childNodes) ? node.childNodes : []
+        if (children.length === 0) {
+          if (node.nodeType === 3) {
+            const data = typeof node.data === 'string' ? node.data : ''
+            for (let at = 0; at < data.length; at += 1) {
+              characters.push(data[at])
+              points.push([node, at])
+            }
+          } else if (node.tagName === 'BR') {
+            characters.push('\n')
+            points.push([node, 0])
+          }
+          return
+        }
+        const block = node.tagName === 'P' || node.tagName === 'DIV' || node.tagName === 'LI'
+        if (block === true && characters.length > 0 && characters[characters.length - 1] !== '\n') {
+          characters.push('\n')
+          points.push([node, 0])
+        }
+        for (const child of children) visit(child)
+      }
+      const roots = Array.isArray(surface.childNodes) ? surface.childNodes : []
+      for (const child of roots) visit(child)
+      points.push([surface, null])
+      return { surface, field: null, text: characters.join(''), points }
+    }
+
+    /** Where the caret sits, as an index into that flattened draft. */
+    function composerCaret() {
+      const draft = composerDraft()
+      if (draft.points === null) {
+        const field = draft.field
+        const raw = field !== null && field !== undefined && typeof field.selectionStart === 'number' ? field.selectionStart : draft.text.length
+        return { ...draft, index: Math.max(0, Math.min(raw, draft.text.length)) }
+      }
+      const selection = typeof window.getSelection === 'function' ? window.getSelection() : null
+      if (selection === null || selection.rangeCount === 0) return { ...draft, index: 0 }
+      const range = selection.getRangeAt(0)
+      for (let at = 0; at < draft.points.length; at += 1) {
+        const point = draft.points[at]
+        if (point[0] !== range.startContainer) continue
+        const wanted = point[1] === null ? (point[0].childNodes?.length ?? 0) : point[1]
+        if (wanted === range.startOffset) return { ...draft, index: at }
+      }
+      return { ...draft, index: 0 }
+    }
+
+    /** Put the caret on one of those points. The focus never moves. */
+    function setComposerCaret(index) {
+      const draft = composerDraft()
+      const last = draft.points === null ? draft.text.length : Math.max(0, draft.points.length - 1)
+      const at = Math.max(0, Math.min(index, last))
+      if (draft.surface === null) {
+        const field = draft.field
+        if (field === null || field === undefined || typeof field.setSelectionRange !== 'function') return false
+        field.setSelectionRange(at, at)
+        state.cursor = at
+        return true
+      }
+      const point = draft.points === null ? undefined : draft.points[at]
+      if (point === undefined) return false
+      const end = point[1] === null ? (point[0].childNodes?.length ?? 0) : point[1]
+      const range = document.createRange()
+      try {
+        range.setStart(point[0], end)
+        range.collapse(true)
+      } catch {
+        return false
+      }
+      const selection = typeof window.getSelection === 'function' ? window.getSelection() : null
+      if (selection === null) return false
+      selection.removeAllRanges()
+      selection.addRange(range)
+      state.cursor = at
+      positionComposerBar()
+      return true
+    }
+
+    /* The motions, over the flat draft, where a word is a Vim word. */
+    function isDraftWord(character) {
+      return character !== undefined && /[\w\u00c0-\uffff]/.test(character)
+    }
+    function draftLineStart(text, at) {
+      const found = text.lastIndexOf('\n', Math.max(0, at - 1))
+      return found === -1 ? 0 : found + 1
+    }
+    function draftLineEnd(text, at) {
+      const found = text.indexOf('\n', at)
+      return found === -1 ? text.length : found
+    }
+    function draftLineStep(text, at, step) {
+      const start = draftLineStart(text, at)
+      const column = at - start
+      if (step < 0) {
+        if (start === 0) return 0
+        const above = draftLineStart(text, start - 1)
+        return Math.min(above + column, draftLineEnd(text, above))
+      }
+      const end = draftLineEnd(text, at)
+      if (end >= text.length) return text.length
+      const below = end + 1
+      return Math.min(below + column, draftLineEnd(text, below))
+    }
+    function draftWordForward(text, at) {
+      let cursor = at
+      while (cursor < text.length && isDraftWord(text[cursor])) cursor += 1
+      while (cursor < text.length && isDraftWord(text[cursor]) === false) cursor += 1
+      return cursor
+    }
+    function draftWordBackward(text, at) {
+      let cursor = at
+      while (cursor > 0 && isDraftWord(text[cursor - 1]) === false) cursor -= 1
+      while (cursor > 0 && isDraftWord(text[cursor - 1])) cursor -= 1
+      return cursor
+    }
+    function draftWordEnd(text, at) {
+      let cursor = Math.min(at, text.length)
+      while (cursor < text.length && isDraftWord(text[cursor]) === false) cursor += 1
+      while (cursor < text.length - 1 && isDraftWord(text[cursor + 1])) cursor += 1
+      return cursor
+    }
+    function draftFirstWord(text, at) {
+      const end = draftLineEnd(text, at)
+      let cursor = draftLineStart(text, at)
+      while (cursor < end && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
+      return cursor
+    }
+
+    /** The cursor belongs to normal mode over a focused composer. */
+    function composerCursorVisible() {
+      return (
+        state.suspended === false &&
+        state.mode === 'normal' &&
+        state.region === 'session' &&
+        state.focus === 'composer' &&
+        composerInput() !== null
+      )
+    }
+
+    function composerBar() {
+      if (caretBar === null) {
+        caretBar = document.createElement('div')
+        caretBar.setAttribute('data-vimnav-ui', '')
+        caretBar.setAttribute('data-vimnav-caret-bar', '')
+      }
+      return caretBar
+    }
+
+    function hideComposerBar() {
+      if (caretBar !== null) caretBar.style.display = 'none'
+    }
+
+    /**
+     * Draw the bar where the caret is. A collapsed range in a contenteditable has
+     * no box of its own, so the point is measured with a range and the element is
+     * only the fallback for an empty block.
+     */
+    function positionComposerBar() {
+      if (composerCursorVisible() === false) {
+        hideComposerBar()
+        return null
+      }
+      const draft = composerDraft()
+      if (draft.surface === null) {
+        hideComposerBar()
+        return null
+      }
+      const at = typeof state.cursor === 'number' ? state.cursor : 0
+      const point = draft.points === null ? undefined : draft.points[Math.min(at, draft.points.length - 1)]
+      let measured = null
+      if (point !== undefined) {
+        const end = point[1] === null ? (point[0].childNodes?.length ?? 0) : point[1]
+        const range = document.createRange()
+        try {
+          range.setStart(point[0], end)
+          range.collapse(true)
+          measured = typeof range.getBoundingClientRect === 'function' ? range.getBoundingClientRect() : null
+        } catch {
+          measured = null
+        }
+      }
+      const box = draft.surface.getBoundingClientRect()
+      const line = measured !== null && measured.height > 0 ? measured : box
+      const left = measured !== null && measured.height > 0 ? measured.left : box.left
+      const bar = composerBar()
+      bar.style.top = `${Math.round(line.top)}px`
+      bar.style.left = `${Math.round(left)}px`
+      bar.style.height = `${Math.max(12, Math.round(line.height))}px`
+      bar.style.display = 'block'
+      if (bar.parentNode !== document.body && typeof document.body.appendChild === 'function') {
+        document.body.appendChild(bar)
+      }
+      return bar
+    }
+
+    /** Entering normal mode over the composer starts the cursor where the caret is. */
+    function syncComposerCursor() {
+      if (composerCursorVisible() === false) {
+        hideComposerBar()
+        return
+      }
+      state.cursor = composerCaret().index
+      positionComposerBar()
+    }
+
+    /** `x`: delete the character under the cursor, through the editor's own path. */
+    function deleteComposerCharacter(at, text) {
+      if (at >= text.length) return true
+      const draft = composerDraft()
+      if (draft.surface === null) {
+        const field = draft.field
+        if (field === null || field === undefined) return false
+        if (typeof field.setSelectionRange === 'function') field.setSelectionRange(at, at + 1)
+        let done = false
+        try {
+          done = document.execCommand?.('delete') === true
+        } catch {
+          done = false
+        }
+        if (done === false && typeof field.value === 'string') {
+          field.value = `${field.value.slice(0, at)}${field.value.slice(at + 1)}`
+        }
+        setComposerCaret(at)
+        return true
+      }
+      const first = draft.points?.[at]
+      const second = draft.points?.[at + 1]
+      if (first === undefined || second === undefined) return true
+      const start = first[1] === null ? (first[0].childNodes?.length ?? 0) : first[1]
+      const end = second[1] === null ? (second[0].childNodes?.length ?? 0) : second[1]
+      const range = document.createRange()
+      try {
+        range.setStart(first[0], start)
+        range.setEnd(second[0], end)
+      } catch {
+        return false
+      }
+      const selection = typeof window.getSelection === 'function' ? window.getSelection() : null
+      if (selection === null) return false
+      selection.removeAllRanges()
+      selection.addRange(range)
+      let done = false
+      try {
+        done = document.execCommand?.('delete') === true
+      } catch {
+        done = false
+      }
+      if (done === false) return false
+      setComposerCaret(at)
+      return true
+    }
+
+    /** `i` and its relatives put the caret somewhere and then start typing there. */
+    function openInsertAt(index) {
+      setComposerCaret(index)
+      return focusComposer()
+    }
+
+    /** The Vim motions, tried before the window keys while the composer has them. */
+    function composerMotion(key) {
+      const draft = composerCaret()
+      if (draft.surface === null && (draft.field === null || draft.field === undefined)) return false
+      const text = draft.text
+      const at = draft.index
+      const to = (index) => {
+        setComposerCaret(index)
+        return true
+      }
+      switch (key) {
+        case 'h':
+          return to(at - 1)
+        case 'l':
+          return to(at + 1)
+        case '0':
+          return to(draftLineStart(text, at))
+        case '^':
+          return to(draftFirstWord(text, at))
+        case '$':
+          return to(draftLineEnd(text, at))
+        case 'w':
+          return to(draftWordForward(text, at))
+        case 'b':
+          return to(draftWordBackward(text, at))
+        case 'e':
+          return to(draftWordEnd(text, at))
+        // H and L are deliberately not motions here: they are the fold keys, and
+        // a composer that swallowed them would make folding unreachable from this
+        // window. A one-line draft has nowhere to go, so j and k keep scrolling
+        // the messages, which is the same reason.
+        case 'j':
+          return text.includes('\n') ? to(draftLineStep(text, at, 1)) : false
+        case 'k':
+          return text.includes('\n') ? to(draftLineStep(text, at, -1)) : false
+        case 'g':
+          if (state.sequence === 'g') {
+            state.sequence = ''
+            return to(0)
+          }
+          state.sequence = 'g'
+          publish('g…')
+          return true
+        case 'G':
+          return to(text.length)
+        case 'x':
+          return deleteComposerCharacter(at, text)
+        case 'i':
+          return openInsertAt(at)
+        case 'a':
+          return openInsertAt(Math.min(at + 1, text.length))
+        case 'I':
+          return openInsertAt(draftLineStart(text, at))
+        case 'A':
+          return openInsertAt(draftLineEnd(text, at))
+        default:
+          return false
+      }
+    }
+
+    /**
+     * A message that leaves the box. The application clears the composer after a
+     * plain Enter and nothing it publishes says so, so the box itself is watched,
+     * twice, because the draft empties a tick after the key.
+     */
+    function watchComposerSend() {
+      if (state.suspended === true || state.mode !== 'insert') return
+      if (composerCaret().text.trim() === '') return
+      for (const timer of sendWatch) clearTimeout(timer)
+      sendWatch = []
+      const look = () => {
+        if (state.suspended === true || state.mode !== 'insert') return
+        if (composerCaret().text.trim() !== '') return
+        enterNormal('sent · normal — i to type again')
+      }
+      sendWatch = [setTimeout(look, 60), setTimeout(look, 180)]
     }
 
     /* ------------------------------------------------------------------ *
@@ -2212,6 +2604,8 @@ window.__ModuleLoader__.load({
       state.followKey = ''
       state.leapAction = null
       state.focus = 'composer'
+      state.cursor = null
+      hideComposerBar()
       clearCursor()
       // The caret comes back, so a user who stayed in the composer can type the
       // moment the layer is out of the way.
@@ -2382,6 +2776,13 @@ window.__ModuleLoader__.load({
         if (event.key === 'Escape' && escapeStep()) {
           event.preventDefault()
           event.stopImmediatePropagation()
+          return
+        }
+        // Sending is the one insert-mode key that changes the mode on its own: the
+        // application clears the composer after a plain Enter and nothing it
+        // publishes says so, so the box itself is watched.
+        if (event.key === 'Enter' && event.shiftKey !== true && event.altKey !== true && event.metaKey !== true) {
+          watchComposerSend()
         }
         return
       }
@@ -2478,6 +2879,12 @@ window.__ModuleLoader__.load({
     }
 
     function handleNormalKey(key, code) {
+      // The input box is a window with a cursor of its own: while it holds the
+      // keys, its motions win over the ones the window keys would otherwise mean,
+      // and everything it does not claim falls through to the switch below.
+      if (state.region === 'session' && state.focus === 'composer' && composerCursorVisible() === true) {
+        if (composerMotion(key) === true) return true
+      }
       // A pending 'g' makes the next key a sequence.
       if (state.sequence === 'g' && key === 'g') {
         state.sequence = ''
@@ -2597,6 +3004,17 @@ window.__ModuleLoader__.load({
   outline-offset: -1px;
 }
 [data-vimnav-caret='hidden'] { caret-color: transparent !important; }
+/* The Vim cursor in the input box. It is fixed, so it can sit over the draft
+   without joining the editor's own tree, and inert, so it never eats a click. */
+[data-vimnav-caret-bar] {
+  position: fixed;
+  width: 2px;
+  background: var(--dsw-alias-brand-primary, #4c8dff);
+  pointer-events: none;
+  z-index: 2147483000;
+  display: none;
+  border-radius: 1px;
+}
 [data-vimnav-ui] { font-family: var(--dsw-font-family, ui-sans-serif, system-ui, sans-serif); }
 `
 
@@ -2610,6 +3028,7 @@ window.__ModuleLoader__.load({
       ['g g / G', 'top / newest turn'],
       ['d / u or C-d / C-u', 'half page down / up'],
       ['h / l', 'inside the window: fold the row under the cursor, or scroll the transcript sideways'],
+      ['in the input box', 'the keys edit the draft: h l w b e 0 ^ $ move the cursor, j / k walk its lines, x deletes, i a I A type from it'],
       ['C-h / C-l', 'the window to the left / right — the list, the session, the other column'],
       ['f', 'type a label to go there, and the layer stays in normal mode'],
       ['?', 'this list'],
@@ -3369,6 +3788,25 @@ window.__ModuleLoader__.load({
         }),
       )
 
+      // The bar follows the caret, and the caret moves without the layer being
+      // asked: a click, a selection, a scroll and a resize all move it, so the bar
+      // is re-measured from the live range rather than from the last motion.
+      disposers.push(
+        ctx.effect(() => {
+          const follow = () => {
+            if (composerCursorVisible()) syncComposerCursor()
+          }
+          document.addEventListener('selectionchange', follow)
+          window.addEventListener('scroll', follow, true)
+          window.addEventListener('resize', follow)
+          return () => {
+            document.removeEventListener('selectionchange', follow)
+            window.removeEventListener('scroll', follow, true)
+            window.removeEventListener('resize', follow)
+          }
+        }),
+      )
+
       // The command palette entry is optional, and `shortcuts` is a sibling
       // plugin's service that this bundle does not declare. The read is
       // therefore contained here, and the catch body touches no service, since
@@ -3438,6 +3876,14 @@ window.__ModuleLoader__.load({
         stepWindow,
         withinWindow,
         enterNormal,
+        composerMotion,
+        composerDraft,
+        composerCaret,
+        setComposerCaret,
+        composerCursorVisible,
+        positionComposerBar,
+        composerBarElement: () => caretBar,
+        watchComposerSend,
         newSessionHere,
         workspaceIdOfRow,
         ModeBadge,

@@ -25,19 +25,23 @@ the way.
 | Key | Action |
 | --- | --- |
 | `Ctrl+Space` | suspend the layer, or take the keys back |
-| `j` / `k` | move the row cursor down / up in a column, or scroll the conversation one line down / up while the region is the session |
-| `Ctrl+j` | bring the keys back down to the input box — in normal mode, so the caret stays hidden |
-| `Ctrl+k` | move the keys up from the input box to the messages above it |
+| `j` / `k` | move the row cursor down / up in a column; while the cursor is in the input box they walk the draft's lines when it has more than one, and otherwise scroll the conversation one line down / up |
+| `Ctrl+j` | bring the keys back down to the input box, in normal mode, so the caret stays hidden |
+| `Ctrl+k` | move the keys up from the input box to the messages above it. Together with `Ctrl+j` this is the only way the keys leave the input box, because the draft owns them while they are there |
 | `Ctrl+h` / `Ctrl+l` | the window to the left / right: the list, the session, the other column. This is the only way the keys change window, because the three are Neovim windows rather than one surface |
 | `Enter`, `o` | open the row under the cursor: a workspace or sub-workspace folds in place and the keys stay in the list, a session opens and the keys follow it onto the screen with the cursor left on its row |
 | `Space` | open the leap, the translucent index of every row, starting on the session you are in |
 | `/` | search every session by title, including sessions a collapsed workspace is hiding |
 | `i` | in a session, start typing in the composer or in whichever field already has the focus; in the sidebar, make a new session in the workspace of the selected row |
-| `g g` | scroll the transcript to the newest turn |
-| `G` | jump to the oldest turn |
+| `g g` | scroll the transcript to the newest turn, or in the input box go to the start of the draft |
+| `G` | jump to the oldest turn, or in the input box go to the end of the draft |
 | `d` / `u` or `Ctrl+d` / `Ctrl+u` | half-page down / up in the transcript |
-| `h` / `l` | inside the current window only: the left and right columns fold the row under the cursor, and the session scrolls the transcript sideways. Neither leaves the window |
-| `H` / `L` | the same fold and sideways scroll, for the shift-hand pair |
+| `h` / `l` | with the cursor in the input box, one character left / right in the draft; elsewhere the left and right columns fold the row under the cursor and the session scrolls the transcript sideways, which never leaves the window |
+| `H` / `L` | the fold and the sideways scroll for the shift-hand pair. They are deliberately not draft motions, so folding stays reachable from the session window |
+| `0` `^` `$` | in the input box: the start of the line, its first word, and its end |
+| `w` `b` `e` | in the input box: forward a word, back a word, and to the end of the word |
+| `x` | in the input box: delete the character under the cursor, through the editor's own delete so a reconciling render cannot put it back |
+| `a` `I` `A` | in the input box: type after the cursor, at the start of the line, and at its end. `i` is the same key it always was, typing from the cursor |
 | `f` | open hint mode: every visible target gets a label, type its label to go there and stay in normal mode |
 | `?` | show the key list |
 | `Esc` | one step back: out of insert, hint, help or leap — and in normal mode it goes to the application, which closes its own popovers with it |
@@ -48,6 +52,28 @@ place to type in the meantime. The mode is drawn twice: a ring marks the half of
 the session that has the keys — solid on the input box, dashed on the messages —
 and a `NORMAL`/`INSERT` badge sits in the row under the composer beside the token
 and cost readouts, which is where the eye already goes for the state of a session.
+
+Hiding the caret is not the same as giving the draft up, so while the input box
+holds the keys the layer draws its own cursor and hands the motions to the text.
+`h` and `l` move it a character, `w`, `b` and `e` move it by words, `0`, `^` and
+`$` move it along its line, `j` and `k` walk its lines whenever the draft has more
+than one, and `i`, `a`, `I` and `A` start typing from it. `x` deletes the character
+under the cursor by asking the editor to delete the selection rather than by
+rewriting the draft, because the composer is a Lexical contenteditable and any text
+written around it would be undone by the next render. The bar itself is a two-pixel
+fixed element measured from the live selection with a range, since a collapsed range
+in a contenteditable has no box of its own, and it is withdrawn the moment the focus
+leaves the input box, so `Ctrl+k` to the messages and `Ctrl+l` to another column both
+leave it behind. A plain `textarea` or `input` has no paragraphs to walk, so the same
+keys read and write its selection directly; the app's composer is the contenteditable,
+and that field path is only the fallback.
+
+Sending a message ends insert mode on its own, because nothing the app publishes
+says a message went out: a plain `Enter` in insert mode is followed by two looks at
+the box, 60ms and 180ms later, and a box that has emptied by then is a sent message,
+which returns the layer to normal with `sent · normal — i to type again` in the pill.
+An empty box is not a send, and no other Enter is watched, so `Shift+Enter` and the
+slower gestures are left entirely to the field.
 
 Hint labels are assigned in home-row order — `s`, `d`, `f`, `g`, `h`, `j`,
 `k`, `l`, `a`, … — and the alphabet continues with two-letter labels once the
@@ -638,3 +664,35 @@ app published, the list dropping the rows the catalog does not know, a typed
 character never reaching the query, `Esc` leaving the search without putting the
 rows back, the archive key moved back to the lowercase `a`, and the mirrored
 `sessions.open` fallback swallowing every open.
+
+## The cursor in the composer
+
+The composer is the one surface the layer does not own. Its text belongs to a
+Lexical contenteditable, so the draft is read, never written: every motion reads the
+live Selection, and every edit selects a range and asks the editor to apply it. The
+alternative — editing the text node directly — would desynchronise Lexical's model
+and be undone by its next render, which is the kind of bug that only appears once a
+reply is streaming.
+
+`H` and `L` are deliberately absent from the draft motions. They are the fold keys,
+and because the input box holds the keys by default they would otherwise have made
+folding unreachable from the session window, which is a feature that was already
+committed and working. `j` and `k` are motions only when the draft actually has more
+than one line, so the common one-line composer keeps the scrolling pair it had.
+
+The send is inferred rather than observed, because the bundle publishes nothing that
+names it: `MessageSubmission` carries a timestamp and a mode, and no event on the
+client says a message left. Two timed looks at the box are enough, and they are
+timed from the key rather than from a mutation, so a render that empties the box late
+is still caught.
+
+The first draft of the guards tested `state.armed`, a flag that no longer exists after
+the always-on refactor. Nothing in the suite would have caught it, because the feature
+would have been dead in both the code and the tests; it was found by reading the state
+block, which is the argument for reading the state block before writing the guards.
+
+Eight mutations of this round were each caught by a named assertion: the normal-mode
+intercept dropped, the bar never shown, a sent message not ending insert, `a` typing
+at the cursor instead of after it, `j` no longer walking the draft's lines, `x` never
+reaching the editor, the cursor ignoring which window is focused, and `I` typing at
+the cursor instead of the start of the line.
