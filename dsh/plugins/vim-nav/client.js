@@ -107,6 +107,17 @@ window.__ModuleLoader__.load({
       // flattened characters. The bar is drawn from it and every motion writes
       // it, so `null` means the layer has not placed it since it took the keys.
       cursor: null,
+      // What the input box is in the middle of: a count being typed, an operator
+      // waiting for its motion, or `r` waiting for the character it replaces. Each
+      // is cleared by anything that is not a step of it, the way Vim does, so a
+      // half-typed command cannot leak into the next one.
+      count: '',
+      op: '', // '' | 'd' | 'c' | 'y'
+      opCount: 1,
+      replace: false,
+      // The last text an operator took, for `p` and `P`. One register is enough
+      // for a chat box; Vim's named registers are not what this is for.
+      register: '',
     }
 
     function subscribe(listener) {
@@ -972,6 +983,7 @@ window.__ModuleLoader__.load({
       state.focus = 'composer'
       state.cursor = null
       hideComposerBar()
+      clearComposerPending()
       setCaretHidden(false)
       markFocusedElement()
       publish('insert — a message can be typed · Esc returns to normal')
@@ -1005,6 +1017,14 @@ window.__ModuleLoader__.load({
      */
     let caretBar = null
     let sendWatch = []
+
+    /**
+     * Events this layer dispatched itself, counted rather than flagged so a nested
+     * dispatch cannot end the guard early. Anything in flight belongs to the
+     * application: re-reading the Enter that was just sent to it is how one send
+     * becomes a loop.
+     */
+    let syntheticKeys = 0
 
     /**
      * Raised while the layer focuses something itself. `focus()` fires `focusin`
@@ -1161,6 +1181,7 @@ window.__ModuleLoader__.load({
     function enterNormal(message) {
       state.mode = 'normal'
       state.sequence = ''
+      clearComposerPending()
       setCaretHidden(true)
       markFocusedElement()
       syncComposerCursor()
@@ -1181,6 +1202,7 @@ window.__ModuleLoader__.load({
       state.mode = 'normal'
       state.region = 'session'
       state.focus = 'composer'
+      clearComposerPending()
       setCaretHidden(true)
       markFocusedElement()
       syncComposerCursor()
@@ -1198,6 +1220,7 @@ window.__ModuleLoader__.load({
         publish('no messages here')
         return
       }
+      clearComposerPending()
       const active = document.activeElement
       if (isTextTarget(active) && composerOwns(active)) {
         setCaretHidden(false)
@@ -1415,26 +1438,46 @@ window.__ModuleLoader__.load({
         return null
       }
       const at = typeof state.cursor === 'number' ? state.cursor : 0
-      const point = draft.points === null ? undefined : draft.points[Math.min(at, draft.points.length - 1)]
-      let measured = null
-      if (point !== undefined) {
-        const end = point[1] === null ? (point[0].childNodes?.length ?? 0) : point[1]
+      const points = draft.points
+      const measure = (from, to) => {
+        const head = points === null ? undefined : points[from]
+        if (head === undefined) return null
+        const tail = to === undefined || points === null ? undefined : points[to]
+        const offsetOf = (point) => (point[1] === null ? (point[0].childNodes?.length ?? 0) : point[1])
         const range = document.createRange()
         try {
-          range.setStart(point[0], end)
-          range.collapse(true)
-          measured = typeof range.getBoundingClientRect === 'function' ? range.getBoundingClientRect() : null
+          range.setStart(head[0], offsetOf(head))
+          if (tail === undefined) range.collapse(true)
+          else range.setEnd(tail[0], offsetOf(tail))
+          return typeof range.getBoundingClientRect === 'function' ? range.getBoundingClientRect() : null
         } catch {
-          measured = null
+          return null
         }
       }
+      const measured = points === null ? null : measure(Math.min(at, points.length - 1), undefined)
+      const glyph = points === null ? null : measure(at, at + 1)
       const box = draft.surface.getBoundingClientRect()
       const line = measured !== null && measured.height > 0 ? measured : box
-      const left = measured !== null && measured.height > 0 ? measured.left : box.left
+      const height = Math.max(12, Math.round(line.height))
+      // A block only makes sense over one glyph on the caret's own line: past the
+      // end of a line there is nothing to cover, and a selection would draw a box
+      // the width of the paragraph.
+      const covers = glyph !== null &&
+        glyph.width > 0 &&
+        glyph.width <= Math.max(24, height * 1.5) &&
+        Math.abs(glyph.top - line.top) < 2
       const bar = composerBar()
       bar.style.top = `${Math.round(line.top)}px`
-      bar.style.left = `${Math.round(left)}px`
-      bar.style.height = `${Math.max(12, Math.round(line.height))}px`
+      bar.style.height = `${height}px`
+      if (covers === true) {
+        bar.style.left = `${Math.round(glyph.left)}px`
+        bar.style.width = `${Math.round(glyph.width)}px`
+        bar.setAttribute('data-vimnav-caret-shape', 'block')
+      } else {
+        bar.style.left = `${Math.round(measured !== null && measured.height > 0 ? measured.left : box.left)}px`
+        bar.style.width = '2px'
+        bar.setAttribute('data-vimnav-caret-shape', 'bar')
+      }
       bar.style.display = 'block'
       if (bar.parentNode !== document.body && typeof document.body.appendChild === 'function') {
         document.body.appendChild(bar)
@@ -1505,7 +1548,260 @@ window.__ModuleLoader__.load({
       return focusComposer()
     }
 
-    /** The Vim motions, tried before the window keys while the composer has them. */
+    /* ------------------------------------------------------------------
+     * Editing the draft
+     *
+     * The operators are Vim's, over the same flat draft the motions use: a
+     * motion is a pure function from one index to the next, an operator is the
+     * span between two of them, and every change travels through the editor's
+     * own command interface, because Lexical owns that document and reverts a
+     * write made behind its back.
+     * ------------------------------------------------------------------ */
+
+    /**
+     * Replace a span of the draft. The span is selected and the editor is asked
+     * to apply the change, so its model, its undo history and the caret all stay
+     * in step. A plain field that takes no command interface is the fallback, and
+     * there the value is written directly.
+     */
+    function editComposerRange(from, to, text) {
+      const draft = composerDraft()
+      if (Number.isFinite(from) === false || Number.isFinite(to) === false) return false
+      const length = draft.text.length
+      const high = Math.max(from, to)
+      const start = Math.max(0, Math.min(from, high, length))
+      const end = Math.max(0, Math.min(high, length))
+      if (end === start && text === '') return true
+      const ask = () => {
+        try {
+          if (text !== '') return document.execCommand?.('insertText', false, text) === true
+          return document.execCommand?.('delete') === true
+        } catch {
+          return false
+        }
+      }
+      if (draft.surface === null) {
+        const field = draft.field
+        if (field === null || field === undefined) return false
+        if (typeof field.setSelectionRange === 'function') field.setSelectionRange(start, end)
+        if (ask() === false && typeof field.value === 'string') {
+          field.value = `${field.value.slice(0, start)}${text}${field.value.slice(end)}`
+        }
+        setComposerCaret(start + text.length)
+        return true
+      }
+      const points = draft.points
+      const head = points === null ? undefined : points[start]
+      const tail = points === null ? undefined : points[end]
+      if (head === undefined || tail === undefined) return false
+      const offsetOf = (point) => (point[1] === null ? (point[0].childNodes?.length ?? 0) : point[1])
+      const range = document.createRange()
+      try {
+        range.setStart(head[0], offsetOf(head))
+        range.setEnd(tail[0], offsetOf(tail))
+      } catch {
+        return false
+      }
+      const selection = typeof window.getSelection === 'function' ? window.getSelection() : null
+      if (selection === null) return false
+      selection.removeAllRanges()
+      selection.addRange(range)
+      if (ask() === false) return false
+      setComposerCaret(start + text.length)
+      return true
+    }
+
+    /** The index a motion points at, or null when the key is not one here. */
+    function draftMotion(key, text, at) {
+      switch (key) {
+        case 'h':
+          return at - 1
+        case 'l':
+          return at + 1
+        case '0':
+          return draftLineStart(text, at)
+        case '^':
+          return draftFirstWord(text, at)
+        case '$':
+          return draftLineEnd(text, at)
+        case 'w':
+          return draftWordForward(text, at)
+        case 'b':
+          return draftWordBackward(text, at)
+        case 'e':
+          return draftWordEnd(text, at)
+        case 'G':
+          return text.length
+        // H and L are deliberately not motions here: they are the fold keys, and
+        // a composer that swallowed them would make folding unreachable from this
+        // window. A one-line draft has nowhere to go, so j and k keep scrolling
+        // the messages, which is the same reason.
+        case 'j':
+          return text.includes('\n') ? draftLineStep(text, at, 1) : null
+        case 'k':
+          return text.includes('\n') ? draftLineStep(text, at, -1) : null
+        default:
+          return null
+      }
+    }
+
+    /**
+     * Where a motion lands after a count. Each motion is a pure function of the
+     * draft, so a count is that same function applied again from where the last
+     * step stopped, which is what makes `3w` land where three `w`s do.
+     */
+    function motionFar(key, text, at, count) {
+      let cursor = at
+      for (let step = 0; step < count; step += 1) {
+        const next = draftMotion(key, text, cursor)
+        if (next === null) return null
+        if (next === cursor) break
+        cursor = next
+      }
+      return cursor
+    }
+
+    /**
+     * The span an operator takes. A doubled operator is linewise, the whole line
+     * with its newline, so a paste adds a line rather than joining two. Any other
+     * motion makes a span from where the operator was pressed to where the motion
+     * lands, with `e` inclusive because it is the one motion that points at a
+     * character instead of at the gap before one.
+     */
+    function operatorSpan(key, text, at, count) {
+      if (key === state.op) {
+        const from = draftLineStart(text, at)
+        let cursor = at
+        for (let step = 1; step < count; step += 1) {
+          const beyond = draftLineEnd(text, cursor)
+          if (beyond >= text.length) break
+          cursor = beyond + 1
+        }
+        const end = draftLineEnd(text, cursor)
+        return { from, to: end < text.length ? end + 1 : end }
+      }
+      const far = motionFar(key, text, at, count)
+      if (far === null) return null
+      const to = key === 'e' ? Math.min(far + 1, text.length) : far
+      return { from: Math.min(at, to), to: Math.max(at, to) }
+    }
+
+    /** How a taken span reads in the pill: short, with its line breaks shown. */
+    function describeTaken(taken) {
+      const flat = taken.replace(/\n/g, '⏎')
+      return flat.length > 16 ? `${flat.slice(0, 16)}…` : flat
+    }
+
+    /** What an operator does with a span: it yanks it, or it takes it away. */
+    function applyOperator(span) {
+      const op = state.op
+      const taken = composerDraft().text.slice(span.from, span.to)
+      state.op = ''
+      state.opCount = 1
+      state.count = ''
+      state.register = taken
+      if (op === 'y') {
+        setComposerCaret(span.from)
+        publish(taken === '' ? 'nothing to yank' : `yanked ${taken.length} · ${describeTaken(taken)}`)
+        return true
+      }
+      if (editComposerRange(span.from, span.to, '') === false) {
+        publish('the editor refused the change')
+        return true
+      }
+      if (op === 'c') return focusComposer()
+      publish(taken === '' ? 'nothing to delete' : `deleted ${taken.length} · ${describeTaken(taken)}`)
+      return true
+    }
+
+    /** `D` and `C`: an operator, a span, and no motion left to wait for. */
+    function applySpan(op, from, to) {
+      state.op = op
+      state.opCount = 1
+      state.count = ''
+      return applyOperator({ from, to })
+    }
+
+    /** `p` and `P`: the register into the draft, after the cursor or before it. */
+    function pasteComposerRegister(after) {
+      if (state.register === '') {
+        publish('the register is empty')
+        return true
+      }
+      const draft = composerCaret()
+      const where = after === true ? Math.min(draft.index + 1, draft.text.length) : draft.index
+      if (editComposerRange(where, where, state.register) === false) {
+        publish('the editor refused the paste')
+        return true
+      }
+      publish(`pasted ${state.register.length}`)
+      return true
+    }
+
+    /** `o` and `O`: a new line below or above the cursor, and the keys type in it. */
+    function openDraftLine(below) {
+      const draft = composerCaret()
+      const from = below === true ? draftLineEnd(draft.text, draft.index) : draftLineStart(draft.text, draft.index)
+      setComposerCaret(from)
+      let split = false
+      try {
+        split = document.execCommand?.('insertParagraph') === true
+      } catch {
+        split = false
+      }
+      if (split === false) editComposerRange(from, from, '\n')
+      focusComposer()
+      // A split leaves the caret in the block below it, so `O` steps back up into
+      // the line it just made: Vim's `O` is the one that puts it above.
+      if (below === false && split === true) {
+        setComposerCaret(draftLineStep(composerDraft().text, composerCaret().index, -1))
+      }
+      return true
+    }
+
+    /** `r`: the next key replaces the character under the cursor. */
+    function replaceComposerCharacter(at, text, character) {
+      if (at >= text.length) return true
+      if (editComposerRange(at, at + 1, character) === true) setComposerCaret(at)
+      return true
+    }
+
+    /** `~`: swap the case of the character under the cursor and move past it. */
+    function toggleComposerCase(at, text) {
+      if (at >= text.length) return true
+      const character = text[at]
+      const swapped = character === character.toUpperCase() ? character.toLowerCase() : character.toUpperCase()
+      if (swapped === character) {
+        setComposerCaret(at + 1)
+        return true
+      }
+      if (editComposerRange(at, at + 1, swapped) === true) setComposerCaret(at + 1)
+      return true
+    }
+
+    /** `u` and `C-r`: the editor's own history, asked for through the DOM. */
+    function stepComposerHistory(name) {
+      let done = false
+      try {
+        done = document.execCommand?.(name) === true
+      } catch {
+        done = false
+      }
+      if (done === false) {
+        publish('the editor has no history to step')
+        return true
+      }
+      state.cursor = composerCaret().index
+      positionComposerBar()
+      publish(name)
+      return true
+    }
+
+    /**
+     * The composer's keys: Vim's motions, counts, operators and edits over the
+     * flat draft. Returning false hands the key back, which is how Space, `f`,
+     * `?` and the control chords keep working while the input box holds the keys.
+     */
     function composerMotion(key) {
       const draft = composerCaret()
       if (draft.surface === null && (draft.field === null || draft.field === undefined)) return false
@@ -1515,43 +1811,92 @@ window.__ModuleLoader__.load({
         setComposerCaret(index)
         return true
       }
-      switch (key) {
-        case 'h':
-          return to(at - 1)
-        case 'l':
-          return to(at + 1)
-        case '0':
-          return to(draftLineStart(text, at))
-        case '^':
-          return to(draftFirstWord(text, at))
-        case '$':
-          return to(draftLineEnd(text, at))
-        case 'w':
-          return to(draftWordForward(text, at))
-        case 'b':
-          return to(draftWordBackward(text, at))
-        case 'e':
-          return to(draftWordEnd(text, at))
-        // H and L are deliberately not motions here: they are the fold keys, and
-        // a composer that swallowed them would make folding unreachable from this
-        // window. A one-line draft has nowhere to go, so j and k keep scrolling
-        // the messages, which is the same reason.
-        case 'j':
-          return text.includes('\n') ? to(draftLineStep(text, at, 1)) : false
-        case 'k':
-          return text.includes('\n') ? to(draftLineStep(text, at, -1)) : false
-        case 'g':
-          if (state.sequence === 'g') {
-            state.sequence = ''
-            return to(0)
-          }
-          state.sequence = 'g'
-          publish('g…')
+
+      // `r` waits for the character it replaces, and the very next key is it.
+      if (state.replace === true) {
+        state.replace = false
+        if (key.length !== 1) {
+          publish('r needs a character')
           return true
-        case 'G':
-          return to(text.length)
-        case 'x':
+        }
+        return replaceComposerCharacter(at, text, key)
+      }
+
+      // An operator waits for its motion. A key that is not a motion ends the
+      // command with a word instead of reaching the application, because a `d`
+      // followed by Space must not open the leap.
+      if (state.op !== '') {
+        const span = operatorSpan(key, text, at, state.opCount)
+        if (span === null) {
+          const waiting = state.op
+          state.op = ''
+          state.opCount = 1
+          state.count = ''
+          publish(`${waiting} needs a motion`)
+          return true
+        }
+        return applyOperator(span)
+      }
+
+      // A count is a prefix, and `0` is a digit inside one and a motion outside.
+      if (/^[0-9]$/.test(key) && (key !== '0' || state.count !== '')) {
+        state.count = `${state.count}${key}`.slice(0, 4)
+        publish(`${state.count}…`)
+        return true
+      }
+      const count = state.count === '' ? 1 : Math.max(1, Math.min(999, Number.parseInt(state.count, 10) || 1))
+      state.count = ''
+
+      switch (key) {
+        case 'd':
+        case 'c':
+        case 'y':
+          state.op = key
+          state.opCount = count
+          publish(`${key}…`)
+          return true
+        case 'D':
+          return applySpan('d', at, draftLineEnd(text, at))
+        case 'C':
+          return applySpan('c', at, draftLineEnd(text, at))
+        case 'S': {
+          const span = operatorSpan('c', text, at, count)
+          if (span === null) return true
+          state.op = 'c'
+          state.opCount = 1
+          return applyOperator(span)
+        }
+        case 's':
+          if (editComposerRange(at, Math.min(at + 1, text.length), '') === false) return true
+          return focusComposer()
+        case 'x': {
+          // A count takes that many characters, which is the one operator that
+          // needs no motion to say how far it goes.
+          if (count > 1) {
+            if (editComposerRange(at, Math.min(at + count, text.length), '') === false) return true
+            return to(at)
+          }
           return deleteComposerCharacter(at, text)
+        }
+        case 'X':
+          if (at <= 0) return true
+          return editComposerRange(at - 1, at, '') === true ? to(at - 1) : true
+        case 'p':
+          return pasteComposerRegister(true)
+        case 'P':
+          return pasteComposerRegister(false)
+        case 'o':
+          return openDraftLine(true)
+        case 'O':
+          return openDraftLine(false)
+        case 'r':
+          state.replace = true
+          publish('r…')
+          return true
+        case '~':
+          return toggleComposerCase(at, text)
+        case 'u':
+          return stepComposerHistory('undo')
         case 'i':
           return openInsertAt(at)
         case 'a':
@@ -1560,9 +1905,70 @@ window.__ModuleLoader__.load({
           return openInsertAt(draftLineStart(text, at))
         case 'A':
           return openInsertAt(draftLineEnd(text, at))
-        default:
-          return false
+        case 'g':
+          if (state.sequence === 'g') {
+            state.sequence = ''
+            return to(0)
+          }
+          state.sequence = 'g'
+          publish('g…')
+          return true
+        default: {
+          const far = motionFar(key, text, at, count)
+          if (far === null) return false
+          return to(far)
+        }
       }
+    }
+
+    /**
+     * Enter over the input box in normal mode sends the draft. The layer dispatches
+     * the composer's own Enter instead of submitting through a service, so the
+     * application keeps every rule it already has: an empty draft cannot go, an
+     * open menu takes the Enter first, and a busy session keeps its own policy.
+     * The dispatch is counted, and the key handler ignores anything under that
+     * count, so the synthetic Enter cannot come back as a second send.
+     */
+    function sendFromComposer() {
+      if (composerDraft().text.trim() === '') {
+        publish('nothing to send')
+        return true
+      }
+      const surface = composerSurface() ?? composerInput()
+      if (surface === null || surface === undefined) {
+        publish('no input box')
+        return true
+      }
+      syntheticKeys += 1
+      try {
+        const Event = typeof KeyboardEvent === 'function' ? KeyboardEvent : null
+        if (Event === null) throw new Error('no KeyboardEvent in this page')
+        surface.dispatchEvent(
+          new Event('keydown', {
+            key: 'Enter',
+            code: 'Enter',
+            keyCode: 13,
+            which: 13,
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+          }),
+        )
+        publish('sent')
+      } catch {
+        publish('the composer did not take the send')
+      } finally {
+        syntheticKeys -= 1
+      }
+      return true
+    }
+
+    /** Anything that is not a step of a half-typed command ends it. */
+    function clearComposerPending() {
+      state.count = ''
+      state.op = ''
+      state.opCount = 1
+      state.replace = false
     }
 
     /**
@@ -2723,6 +3129,7 @@ window.__ModuleLoader__.load({
       state.suspended = true
       state.mode = 'normal'
       state.sequence = ''
+      clearComposerPending()
       state.hintTyped = ''
       state.hints = []
       state.leapMode = 'browse'
@@ -2875,10 +3282,19 @@ window.__ModuleLoader__.load({
         scrollTranscript(key === 'd' ? 0.5 : -0.5)
         return true
       }
+      // C-r is the other half of undo, and the editor owns that history, so the
+      // layer asks it rather than keeping a history of its own.
+      if (key === 'r' && state.mode === 'normal' && state.focus === 'composer' && composerCursorVisible() === true) {
+        return stepComposerHistory('redo')
+      }
       return false
     }
 
     function handleKeyDown(event) {
+      // An event this layer dispatched belongs to the application. The guard is
+      // first and unconditional: a synthetic Enter is the composer's own send, and
+      // reading it back here is what would turn one send into a loop.
+      if (syntheticKeys > 0) return
       const spec = parseKeySpec(OPTIONS.keys)
 
       // The entry chord is the panic switch now. It works from every mode,
@@ -3009,6 +3425,7 @@ window.__ModuleLoader__.load({
       // keys, its motions win over the ones the window keys would otherwise mean,
       // and everything it does not claim falls through to the switch below.
       if (state.region === 'session' && state.focus === 'composer' && composerCursorVisible() === true) {
+        if (key === 'Enter') return sendFromComposer()
         if (composerMotion(key) === true) return true
       }
       // A pending 'g' makes the next key a sequence.
@@ -3146,6 +3563,11 @@ body[data-vimnav-region='right'] [data-vimnav-current] {
   display: none;
   border-radius: 1px;
 }
+/* A block that covers the character under the cursor, rather than a caret line
+   beside it. It is translucent so the glyph it covers stays readable. */
+[data-vimnav-caret-bar][data-vimnav-caret-shape='block'] {
+  opacity: 0.65;
+}
 [data-vimnav-ui] { font-family: var(--dsw-font-family, ui-sans-serif, system-ui, sans-serif); }
 `
 
@@ -3159,7 +3581,8 @@ body[data-vimnav-region='right'] [data-vimnav-current] {
       ['g g / G', 'top / newest turn'],
       ['d / u or C-d / C-u', 'half page down / up'],
       ['h / l', 'inside the window: fold the row under the cursor, or scroll the transcript sideways'],
-      ['in the input box', 'the keys edit the draft: h l w b e 0 ^ $ move the cursor, j / k walk its lines, x deletes, i a I A type from it'],
+      ['in the input box', 'the keys edit the draft like a buffer: h l w b e 0 ^ $ move, j / k step its lines, x X s S D C r ~ change it, d c y take a span with a motion (dd cc yy take whole lines), p P put it back, o O open a line, u and C-r step the editor history, and Enter sends'],
+      ['Enter in the input box', 'sends the draft, and only from the input box: the messages keep their own keys'],
       ['C-h / C-l', 'the window to the left / right — the list, the session, the other column'],
       ['f', 'type a label to go there, and the layer stays in normal mode'],
       ['?', 'this list'],
@@ -3869,6 +4292,7 @@ body[data-vimnav-region='right'] [data-vimnav-current] {
             const target = event.target
             if (!isTextTarget(target)) return
             if (isOurUi(target)) return
+            clearComposerPending()
             state.mode = 'insert'
             state.region = 'session'
             if (composerOwns(target)) state.focus = 'composer'
@@ -4008,6 +4432,11 @@ body[data-vimnav-region='right'] [data-vimnav-current] {
         withinWindow,
         enterNormal,
         composerMotion,
+        sendFromComposer,
+        clearComposerPending,
+        editComposerRange,
+        operatorSpan,
+        motionFar,
         composerDraft,
         composerCaret,
         setComposerCaret,

@@ -29,7 +29,8 @@ the way.
 | `Ctrl+j` | bring the keys back down to the input box, in normal mode, so the caret stays hidden |
 | `Ctrl+k` | move the keys up from the input box to the messages above it. Together with `Ctrl+j` this is the only way the keys leave the input box, because the draft owns them while they are there |
 | `Ctrl+h` / `Ctrl+l` | the window to the left / right: the list, the session, the other column. This is the only way the keys change window, because the three are Neovim windows rather than one surface |
-| `Enter`, `o` | open the row under the cursor: a workspace or sub-workspace folds in place and the keys stay in the list, a session opens and the keys follow it onto the screen with the cursor left on its row |
+| `o` | open the row under the cursor: a workspace or sub-workspace folds in place and the keys stay in the list, a session opens and the keys follow it onto the screen with the cursor left on its row |
+| `Enter` | in the input box it sends the message; with the keys in the messages it never does, and it opens the row under the cursor as `o` does |
 | `Space` | open the leap, the translucent index of every row, starting on the session you are in |
 | `/` | search every session by title, including sessions a collapsed workspace is hiding |
 | `i` | in a session, start typing in the composer or in whichever field already has the focus; in the sidebar, make a new session in the workspace of the selected row |
@@ -40,7 +41,11 @@ the way.
 | `H` / `L` | the fold and the sideways scroll for the shift-hand pair. They are deliberately not draft motions, so folding stays reachable from the session window |
 | `0` `^` `$` | in the input box: the start of the line, its first word, and its end |
 | `w` `b` `e` | in the input box: forward a word, back a word, and to the end of the word |
-| `x` | in the input box: delete the character under the cursor, through the editor's own delete so a reconciling render cannot put it back |
+| `x` `X` `r` `~` | in the input box: delete the character under the cursor, delete the one before it, replace it with the next key typed, and swap its case. All four go through the editor's own commands, so a reconciling render cannot put the character back |
+| `d` `c` `y` then a motion | in the input box: delete, change or yank the span the motion covers. `dd`, `cc` and `yy` take the whole line with its break, and a count in front repeats the motion (`2w`, `3x`) |
+| `p` / `P` | in the input box: put the yanked text down after / before the cursor |
+| `o` / `O` | in the input box: open a line below / above and start typing on it |
+| `u` / `Ctrl+r` | in the input box: undo / redo through the editor's own history, so Lexical's model stays the one that decides what the text is |
 | `a` `I` `A` | in the input box: type after the cursor, at the start of the line, and at its end. `i` is the same key it always was, typing from the cursor |
 | `f` | open hint mode: every visible target gets a label, type its label to go there and stay in normal mode |
 | `?` | show the key list |
@@ -60,13 +65,36 @@ holds the keys the layer draws its own cursor and hands the motions to the text.
 than one, and `i`, `a`, `I` and `A` start typing from it. `x` deletes the character
 under the cursor by asking the editor to delete the selection rather than by
 rewriting the draft, because the composer is a Lexical contenteditable and any text
-written around it would be undone by the next render. The bar itself is a two-pixel
-fixed element measured from the live selection with a range, since a collapsed range
-in a contenteditable has no box of its own, and it is withdrawn the moment the focus
+written around it would be undone by the next render. The cursor is a block over the character it is on and a two-pixel
+caret once it is past the last character of a line, where there is nothing to sit on.
+Both are one fixed element measured from the live selection with a range, because a
+collapsed range in a contenteditable has no box of its own: the caret comes from the
+collapsed range, and the block from the range that covers the character, which is only
+drawn as a block while that box is no wider than one glyph and sits on the same line,
+so a selection that wraps gets a caret instead. It is withdrawn the moment the focus
 leaves the input box, so `Ctrl+k` to the messages and `Ctrl+l` to another column both
 leave it behind. A plain `textarea` or `input` has no paragraphs to walk, so the same
 keys read and write its selection directly; the app's composer is the contenteditable,
 and that field path is only the fallback.
+
+Editing follows the same rule as reading, because the operators go through the editor
+too. `d`, `c` and `y` wait for a motion, then select the span and ask the editor to
+apply it; `dd`, `cc` and `yy` take the line with its trailing break; a count in front
+repeats the motion; and `p` and `P` put the yank register down after or before the
+cursor. `o` and `O` use the editor's own paragraph insertion rather than writing a
+newline into the draft, and `u` and `Ctrl+r` call the editor's history rather than
+keeping one of our own, so an undo and a reconciling render can never disagree about
+what the text is. Only `x`, `X` and `r` write a single character, and they take the
+same range-and-command path. A half-typed command belongs to the mode it was typed
+in: `Ctrl+k`, a click into the box, a pause, or `Esc` all drop it, so a later `x` is a
+deletion rather than a motion for an operator that is no longer waiting.
+
+`Enter` is the one key the layer dispatches rather than handles. It makes a real
+`keydown` on the composer so the application's own Enter path decides whether the box
+can submit, which keeps the arbitration with any menu the draft has opened, and it is
+only dispatched from the input box, so a press with the keys in the messages never
+sends anything. The dispatch is counted and the layer returns its own event untouched,
+because an unguarded synthetic Enter is read back as a second one.
 
 Sending a message ends insert mode on its own. The application only clears the
 composer once the Host has taken the message, and how long that takes is not the
@@ -736,3 +764,23 @@ session already busy when the layer arrives in it, and a new session keeping the
 subscription. The last of those was invisible until the test stopped resetting the
 fake's listener list before it, because a mutation that leaks a listener has to be
 measured where the leak happens.
+
+Eighteen mutations of the editing round were each caught by a named assertion: the
+synthetic Enter read back as a second key, a send with nothing typed, a count that
+never repeats a motion, a doubled operator read as a motion, a linewise span stopping
+before its break, `e` not inclusive, the cursor never drawn as a block, the block drawn
+one caret wide, `~` leaving the case alone, `X` taking the character under the cursor,
+`p` pasting before the cursor, `u` not reaching the editor's history, a click into the
+box carrying a half-typed command with it, `C-k` leaving one behind, a pause leaving
+one behind, Enter sending from outside the box, `x` ignoring its count, and the yank
+never reaching the register. Two of those only bit after the tests were sharpened: the
+paste test had put the cursor at the end of the draft, where before and after are the
+same place, and the pending-command test had pressed a key the operator branch eats
+before it could reach the mode change it was testing.
+
+One mutation survives on purpose. `enterNormal` clears a pending command as well, and
+that clear is unreachable, because the only key that starts insert mode from normal
+mode is a click, which clears it on its own path. The call stays as an invariant rather
+than as a behaviour with a test: reading the state block is what found the same class of
+mistake once already, in the `state.armed` guards that named a flag the always-on
+refactor had removed.
