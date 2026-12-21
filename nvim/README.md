@@ -79,6 +79,9 @@ nvim/
 ├─ lua
 │  ├─ config/    # configuration for LazyVim, keybinds, etc.
 │  └─ plugins/   # 3rd party plugins and their configurations
+├─ guides/       # long-form guides, also readable in Neovim (floating windows)
+├─ future-plans/ # dated upgrade and migration plans, one file per subject
+├─ lsp/          # language server notes
 ├─ init.lua      # LazyVim's starting point for the custom configuration
 ├─ init.sh       # custom script for installing command-line utilities like npm
 ├─ lazyvim.json
