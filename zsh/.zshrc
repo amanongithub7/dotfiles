@@ -274,5 +274,9 @@ if [[ -o interactive && -t 0 && -z "$TMUX" ]] && (( $+commands[tmux] )); then
     rm -f "$_dsh_sock"
   fi
   unset _dsh_sock _dsh_server
+
+  # The `home` layout (Neovim on ~/org in window 1, a shell in window 2) is built
+  # by the after-new-session hook in tmux/tmux.conf, so `-A` is enough here: the
+  # hook fires once, when the session is created, and never on a plain attach.
   tmux new-session -A -s home
 fi
