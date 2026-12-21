@@ -29,7 +29,10 @@ return {
       -- chosen for: drop a <project>/tasks.org anywhere under ~/org and it
       -- shows up in the agenda.
       agenda_files = { "~/org/**/*.org" },
-      default_notes_file = "~/org/refile.org",
+      -- Plumbed into `~/org/.config/`, which every glob skips because it starts
+      -- with a dot (`org.utils/fs.lua:464-473`), so it stays out of the agenda,
+      -- search and the kanban board while remaining inside org_directory.
+      default_notes_file = "~/org/.config/refile.org",
       mappings = {
         -- The plugin prefixes every description with "org: " and appends hints
         -- such as "(count: 4 go to target, 16 last stored, 1 ask date)".
