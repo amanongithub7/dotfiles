@@ -46,28 +46,27 @@ local function is_ignored(o, name)
   return vim.tbl_contains(o.ignore, name)
 end
 
---- What a reader should see for a heading, and what a `::*Heading` search has
---- to match: no trailing tags, no TODO keyword, no leading priority cookie, and
---- link markup reduced to its description. org.nvim's own parser keeps a
---- priority cookie that is not in the usual place (and any link markup) inside
---- the headline title, so those headings are listed without a link instead of
---- as a link that cannot resolve.
+--- The text a `file:x.org::*Heading` search has to match: no trailing tags, no
+--- TODO keyword, no priority cookie in the position Emacs puts it. It is also
+--- what the index displays, after `link_text` reduces the markup. A title that
+--- still contains brackets or a pipe (link markup, or a `[#A]` the parser keeps
+--- because it is not where Emacs wants it) cannot be matched, so callers list
+--- it without a link instead of as a link that lands nowhere.
 ---@param raw string
 ---@param words table<string, boolean> TODO keywords to drop (per file, when it declares its own)
 ---@return string
 local function clean_text(raw, words)
   local t = raw
   t = t:gsub("%s+:[%w_@#%%:]+:%s*$", "") -- trailing tags
-  t = t:gsub("^%[#%a%]%s*", "") -- priority cookie, where Emacs puts it
   -- Lua patterns have no alternation, so the keyword is matched as a word and
   -- then looked up. `%u` alone would eat acronyms such as "NASA data pipeline".
   local word, rest = t:match("^([A-Z][A-Z0-9_%-]*)%s+(.*)$")
   if word and words[word] then
     t = rest
   end
-  t = t:gsub("%[%[.-%]%[([^%]]*)%]%]", "%1") -- [[target][desc]] -> desc
-  t = t:gsub("%[%[([^%]]*)%]%]", "%1") -- [[target]] -> target
-  t = t:gsub("[%[%]]", "")
+  -- The cookie follows the keyword in Org (`* NEXT [#A] Title`), so this strip
+  -- has to run after the keyword is gone.
+  t = t:gsub("^%[#%a%]%s*", "")
   return vim.trim((t:gsub("%s+", " ")))
 end
 
@@ -91,8 +90,10 @@ local function todo_words(lines)
   return words
 end
 
---- Level-1 headings of one file. `raw` is what a `file:x.org::*Heading` search
---- has to match; `text` is what a person reads. Headings inside
+--- Level-1 headings of one file. `text` is the cleaned title, which is what a
+--- `file:x.org::*Heading` search has to match and what the index displays after
+--- `link_text` reduces markup; `raw` is the whole headline line, used only to
+--- reject titles a search cannot resolve. Headings inside
 --- `#+begin_…`/`#+end_…` blocks are skipped.
 ---@param path string
 ---@return { raw: string, text: string }[]
@@ -171,10 +172,15 @@ local function link_target(rel)
   return "file:" .. rel:gsub("%%", "%%25"):gsub(" ", "%%20")
 end
 
+--- Display form of a heading or file name: link markup reduced to its
+--- description, then any remaining brackets dropped, so nothing inside it can
+--- break the link that contains it.
 ---@param s string
 ---@return string
 local function link_text(s)
-  return (s:gsub("[%[%]]", ""))
+  local t = s:gsub("%[%[.-%]%[([^%]]*)%]%]", "%1") -- [[target][desc]] -> desc
+  t = t:gsub("%[%[([^%]]*)%]%]", "%1") -- [[target]] -> target
+  return (t:gsub("[%[%]]", ""))
 end
 
 ---@param node table
@@ -205,11 +211,12 @@ local function render(node, level, o, lines)
       .. "]]"
     for _, h in ipairs(file.headings) do
       local stars = string.rep("*", level + 1)
-      -- The `::*` search matches the parsed headline title, which is the
-      -- cleaned text. A heading that still carries markup or a stray cookie
-      -- cannot be matched reliably, so it is listed without a link rather than
-      -- as a link that lands nowhere.
-      if h.raw:find("[%[%]|]") then
+      -- The `::*` search matches the parsed headline title, which is `h.text`.
+      -- A title that still holds brackets or a pipe (link markup, or a priority
+      -- cookie the parser keeps because it is not where Emacs wants it) cannot
+      -- be matched, so it is listed without a link rather than as one that lands
+      -- nowhere.
+      if h.text:find("[%[%]|]") then
         lines[#lines + 1] = stars .. " " .. link_text(h.text)
       else
         lines[#lines + 1] = stars .. " [[" .. target .. "::*" .. h.text .. "][" .. link_text(h.text) .. "]]"
