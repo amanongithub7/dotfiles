@@ -19,9 +19,10 @@ purge_maps = vim.schedule_wrap(function()
     "<leader>|", -- splits moved into <leader>w group
     "<leader>t", -- LazyVim's empty +test marker (group relabelled "todo" below)
     "<leader>bb",
-    -- <leader>bd is deliberately NOT purged: lua/plugins/snacks.lua re-declares
-    -- it as "Delete Buffer", and deleting it here killed that map two seconds
-    -- after startup (same reasoning as <leader>td above).
+    -- <leader>bd goes now that nothing re-declares it. <leader>b opens the
+    -- buffers picker, which deletes with `dd` in the list and <C-x> elsewhere,
+    -- so the standalone "Delete Buffer" key had no job left.
+    "<leader>bd",
     "<leader>bD",
     "<leader>bi", -- buffer menu -> <leader>b picker
     "<leader>bj",
@@ -37,7 +38,7 @@ purge_maps = vim.schedule_wrap(function()
     "<leader>qS", -- sessions unused
     -- <leader>gG is deliberately NOT purged: it now opens gitui (the git keys in
     -- lua/plugins/snacks.lua), and deleting it here would kill that map two
-    -- seconds after startup (same reasoning as <leader>bd and <leader>td).
+    -- seconds after startup (same reasoning as <leader>td).
     "<leader>gY",
     "<leader>gD", -- git duplicates
     "<leader>gi",
