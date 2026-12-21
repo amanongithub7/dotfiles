@@ -13,6 +13,11 @@ return {
     -- the same reason dsh.lua loads at startup.
     lazy = false,
     version = "*",
+    -- index.org is regenerated from the tree whenever an org file is written;
+    -- see lua/config/org-index.lua for the shape and the event it listens to.
+    init = function()
+      require("config.org-index").setup()
+    end,
     opts = {
       -- `~/org` is a symlink to beorg's iCloud container
       --   ~/Library/Mobile Documents/iCloud~com~appsonthemove~beorg/Documents/org
