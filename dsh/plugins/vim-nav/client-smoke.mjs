@@ -563,6 +563,30 @@ const calls = {
   // list above, so a test can tell which face the leap reached for.
   openedHere: [],
 }
+/* The session's input machine, which is where a send is a published fact rather
+ * than a guess: `phase` leaves `plain` the moment a submission is claimed. The
+ * fake keeps its listeners so a test can drive a phase change and read back what
+ * the layer did about it. */
+const inputMachine = {
+  phase: 'plain',
+  listeners: [],
+  getSnapshot: () => ({ phase: inputMachine.phase, draft: '' }),
+  subscribe(listener) {
+    inputMachine.listeners.push(listener)
+    return () => {
+      const at = inputMachine.listeners.indexOf(listener)
+      if (at !== -1) inputMachine.listeners.splice(at, 1)
+    }
+  },
+  setPhase(phase) {
+    inputMachine.phase = phase
+    for (const listener of inputMachine.listeners.slice()) listener()
+  },
+  reset() {
+    inputMachine.phase = 'plain'
+    inputMachine.listeners.length = 0
+  },
+}
 const serviceData = {
   items: [
     { workspaceId: 'w1', title: 'workspace climate runs' },
@@ -573,6 +597,14 @@ const serviceData = {
   refuseArchive: false,
 }
 const services = {
+  // The conversation service is how the layer reads a send: the session's input
+  // machine publishes its phase, and the id-addressed shell is the route the app
+  // documents for a binding the provide channel has already made.
+  conversation: {
+    input: {
+      shell: (id) => ({ id, state: inputMachine }),
+    },
+  },
   workspaces: {
     list: {
       getSnapshot: () => ({
@@ -1807,6 +1839,98 @@ fireKey({ key: 'Enter', code: 'Enter' })
 await new Promise((resolve) => setTimeout(resolve, 260))
 assert.equal(state.mode, 'insert', 'Enter on an empty box is not a send')
 
+/* ------------------------------------------------------------------ *
+ * The send the application announces rather than the layer guessing it.
+ *
+ * Watching for the box to empty is a guess about the application's timing: the
+ * composer is only cleared once the Host has taken the message, and how long
+ * that takes is not the layer's to know. The session's input machine publishes
+ * what happened — `phase` leaves `plain` when a submission is claimed — so that
+ * is read instead, and the guess stays only as the fallback above.
+ * ------------------------------------------------------------------ */
+inputMachine.reset()
+setDraft('a slower message')
+// An earlier block detaches the conversation on purpose, to stand in the window
+// with no session in it, so this block brings its own: the layer reads the session
+// from the mark the app writes on the centre column, and a mark that is not in the
+// document is a window it has nothing to subscribe to.
+const sendSession = add('div', { 'data-conversation-session': 'session:send' })
+VN.focusComposerNormal()
+fireKey({ key: 'i', code: 'KeyI' })
+assert.equal(state.mode, 'insert', 'i is how the box is typed in')
+assert.equal(inputMachine.listeners.length, 1, 'and the session it stands in is subscribed to')
+
+inputMachine.setPhase('sending')
+assert.equal(state.mode, 'normal', 'a claimed submission puts the layer back in normal')
+assert.equal(state.lastAction, 'sent · normal — i to type again', 'and the pill says how to get back')
+assert.equal(state.focus, 'composer', 'with the box still holding the keys')
+assert.equal(
+  VN.composerCaret().text,
+  'a slower message',
+  'even though the application has not cleared the draft yet',
+)
+
+// The phases the machine walks through while it is busy are not new sends, and
+// neither is arriving back at plain.
+fireKey({ key: 'i', code: 'KeyI' })
+inputMachine.setPhase('submitting')
+assert.equal(state.mode, 'insert', 'a phase change inside a busy session is not a send')
+inputMachine.setPhase('plain')
+assert.equal(state.mode, 'insert', 'and coming back to plain is not one either')
+inputMachine.setPhase('sending')
+assert.equal(state.mode, 'normal', 'while the next claimed submission is')
+
+// A send in normal mode, and a send while the layer is off, are not its business.
+setDraft('typed by hand')
+VN.focusComposerNormal()
+// The mode is already normal here, so the reading that tells these two apart is
+// what the layer announced: a send it acted on would have said so.
+state.lastAction = 'untouched'
+inputMachine.setPhase('plain')
+inputMachine.setPhase('sending')
+assert.equal(state.mode, 'normal', 'a send while the layer holds normal mode leaves it there')
+assert.equal(state.lastAction, 'untouched', 'and nothing was announced as sent')
+suspend('test')
+const suspendedAt = state.lastAction
+inputMachine.setPhase('plain')
+inputMachine.setPhase('sending')
+assert.equal(state.suspended, true, 'the layer is still off')
+assert.equal(state.lastAction, suspendedAt, 'and a send does not wake it')
+startLayer()
+// A send that leaves while the caret is somewhere else is not the layer's to react
+// to either: a message the user sent from the messages, or from a dialog, must not
+// take the keys out of the box they are standing in.
+setDraft('a message sent from elsewhere')
+VN.focusComposerNormal()
+fireKey({ key: 'i', code: 'KeyI' })
+document.activeElement = transcript
+inputMachine.setPhase('plain')
+inputMachine.setPhase('sending')
+assert.equal(state.mode, 'insert', 'a send with the caret in the messages leaves insert alone')
+VN.focusComposerNormal()
+
+// A session that is already busy when the layer starts watching is not a send:
+// the mode must not move under a user who has just arrived in the window. The
+// phase is set without a notification, because what is being read here is the
+// snapshot taken when the subscription is made, not a change to it.
+inputMachine.phase = 'sending'
+sendSession.setAttribute('data-conversation-session', 'session:slow')
+VN.focusComposerNormal()
+assert.equal(
+  inputMachine.listeners.length,
+  1,
+  'a new session replaces the subscription instead of adding one',
+)
+fireKey({ key: 'i', code: 'KeyI' })
+inputMachine.setPhase('submitting')
+assert.equal(state.mode, 'insert', 'and a busy session moving on does not switch the mode')
+sendSession.setAttribute('data-conversation-session', 'session:b')
+inputMachine.reset()
+VN.focusComposerNormal()
+assert.equal(state.mode, 'normal', 'the layer is back in normal for what follows')
+body.children.splice(body.children.indexOf(sendSession), 1)
+sendSession.parentElement = null
+
 setDraft('the quick brown fox')
 VN.setComposerCaret(0)
 VN.focusComposerNormal()
@@ -2004,6 +2128,6 @@ console.log('Ctrl-j/Ctrl-k between the input box and the messages, a click into 
 console.log('i making a session in the sidebar, session j/k scrolling,')
 console.log('the keys following the user into a conversation, Esc stepping insert to normal to off,')
 console.log('mapped keys winning over a focused text field, Esc, transcript scroll,')
-console.log('the Vim cursor in the composer: its motions, its bar, and the Enter that ends insert,')
+console.log('the Vim cursor in the composer: its motions, its bar, and the send that ends insert,')
 console.log('the session search that reaches a title behind a fold and opens it by id,')
 console.log(`and component render (${rendered.join(', ')}, ${state.rowsLabel}).`)

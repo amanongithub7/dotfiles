@@ -68,12 +68,20 @@ leave it behind. A plain `textarea` or `input` has no paragraphs to walk, so the
 keys read and write its selection directly; the app's composer is the contenteditable,
 and that field path is only the fallback.
 
-Sending a message ends insert mode on its own, because nothing the app publishes
-says a message went out: a plain `Enter` in insert mode is followed by two looks at
-the box, 60ms and 180ms later, and a box that has emptied by then is a sent message,
-which returns the layer to normal with `sent · normal — i to type again` in the pill.
-An empty box is not a send, and no other Enter is watched, so `Shift+Enter` and the
-slower gestures are left entirely to the field.
+Sending a message ends insert mode on its own. The application only clears the
+composer once the Host has taken the message, and how long that takes is not the
+layer's to know, so the send is read from what the session publishes: the input
+machine's `phase` leaves `plain` the moment a submission is claimed, and a
+subscription to the session the composer is standing in turns that into
+`sent · normal — i to type again` in the pill. Only a transition out of `plain`
+counts, so a session that is already busy when the layer arrives in it does not
+switch the mode under the reader, and the layer acts only while it holds the keys
+in the box: a send in normal mode, one while the layer is suspended, and one that
+leaves while the caret is in the messages are each left to the application. Where
+the conversation service cannot be reached the box itself is watched instead,
+twice, 60ms and 180ms after a plain `Enter`, and a box that has emptied by then is
+a sent message. An empty box is not a send, and no other Enter is watched, so
+`Shift+Enter` and the slower gestures are left entirely to the field.
 
 Hint labels are assigned in home-row order — `s`, `d`, `f`, `g`, `h`, `j`,
 `k`, `l`, `a`, … — and the alphabet continues with two-letter labels once the
@@ -687,11 +695,18 @@ folding unreachable from the session window, which is a feature that was already
 committed and working. `j` and `k` are motions only when the draft actually has more
 than one line, so the common one-line composer keeps the scrolling pair it had.
 
-The send is inferred rather than observed, because the bundle publishes nothing that
-names it: `MessageSubmission` carries a timestamp and a mode, and no event on the
-client says a message left. Two timed looks at the box are enough, and they are
-timed from the key rather than from a mutation, so a render that empties the box late
-is still caught.
+The send used to be inferred rather than observed, from two timed looks at the box
+after a plain `Enter`, because the bundle publishes no event that names a submission.
+That turned out to be a guess about the application's timing rather than about the
+message: the composer is only cleared once the Host has taken it, which can be long
+after the key while a reply streams, so the timed looks are now the fallback. What is
+read instead is the session's own input machine — `phase` leaves `plain` when a
+submission is claimed — reached through `clientService('conversation')`, with the
+scoped `input.for(scope)` route kept behind the id-addressed one, and the session id
+taken from the mark the app writes on the centre column so the subscription is always
+to the session the reader is standing in. Only a transition out of `plain` counts:
+reading the snapshot when the subscription is made, rather than when it changes, is
+the difference between arriving in a busy session and watching one submit.
 
 The first draft of the guards tested `state.armed`, a flag that no longer exists after
 the always-on refactor. Nothing in the suite would have caught it, because the feature
@@ -703,3 +718,11 @@ intercept dropped, the bar never shown, a sent message not ending insert, `a` ty
 at the cursor instead of after it, `j` no longer walking the draft's lines, `x` never
 reaching the editor, the cursor ignoring which window is focused, and `I` typing at
 the cursor instead of the start of the line.
+
+Six more mutations, of the send subscription that replaced the timed looks, were each
+caught by a named assertion: the subscription never armed, any busy phase read as a new
+send, a send in normal mode announcing itself, a send with the caret in the messages, a
+session already busy when the layer arrives in it, and a new session keeping the old
+subscription. The last of those was invisible until the test stopped resetting the
+fake's listener list before it, because a mutation that leaks a listener has to be
+measured where the leak happens.

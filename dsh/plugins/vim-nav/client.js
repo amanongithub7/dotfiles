@@ -1138,6 +1138,9 @@ window.__ModuleLoader__.load({
       // about to mark, so it is placed or withdrawn here instead of at each of the
       // callers that move the keys.
       positionComposerBar()
+      // The send subscription follows the session on screen, and every mode and
+      // region change comes through here, so this is where it is armed.
+      watchInputPhase()
       let target = null
       let kind = ''
       if (state.suspended === false && state.region === 'session') {
@@ -1563,13 +1566,126 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * A message that leaves the box. The application clears the composer after a
-     * plain Enter and nothing it publishes says so, so the box itself is watched,
-     * twice, because the draft empties a tick after the key.
+     * The session the composer on screen belongs to, read from the mark the app
+     * writes on the centre column rather than from a service call, so it is the
+     * session the user is actually looking at and not the last one the layer
+     * happened to touch.
+     */
+    function composerSessionId() {
+      const root = document.querySelector('[data-conversation-session]')
+      if (root === null || typeof root.getAttribute !== 'function') return null
+      const id = root.getAttribute('data-conversation-session')
+      return typeof id === 'string' && id !== '' ? id : null
+    }
+
+    /**
+     * The store the session's input machine publishes. Its `phase` moves off
+     * `plain` the moment a submission is claimed and stays busy until it lands,
+     * which is the fact the layer needs: the application only empties the composer
+     * once the Host has taken the message, and that can be many ticks after Enter.
+     * Both routes are guarded, because a profile that wires fewer services has to
+     * fall back to the draft watch instead of failing the fiber.
+     */
+    function inputStateStore(sessionId) {
+      const conversation = clientService('conversation')
+      const input = conversation === null || conversation === undefined ? undefined : conversation.input
+      if (input === null || input === undefined) return undefined
+      try {
+        if (typeof input.shell === 'function') {
+          const shell = input.shell(sessionId)
+          if (shell !== null && shell !== undefined && shell.state !== undefined) return shell.state
+        }
+      } catch (error) {
+        // No retained binding for that id, so the scoped route is the only one.
+      }
+      try {
+        const sessions = clientService('sessions')
+        const scope =
+          sessions === null || sessions === undefined || typeof sessions.scope !== 'function'
+            ? undefined
+            : sessions.scope(sessionId)
+        if (scope === undefined || typeof input.for !== 'function') return undefined
+        const machine = input.for(scope)
+        return machine === null || machine === undefined ? undefined : machine.state
+      } catch (error) {
+        return undefined
+      }
+    }
+
+    /** The phase subscription, one session at a time, replaced when the session changes. */
+    let inputWatch = null
+
+    function stopInputWatch() {
+      const watch = inputWatch
+      if (watch === null) return
+      inputWatch = null
+      try {
+        if (typeof watch.off === 'function') watch.off()
+      } catch (error) {
+        // The store went away with its session, which needs no unwinding.
+      }
+    }
+
+    /**
+     * A send the application has claimed. It only moves the layer when the layer
+     * holds the keys in the box: a message sent while the layer is in normal mode,
+     * one sent while it is suspended, and one that leaves while the caret is in the
+     * messages are each not the layer's business. Normal mode is one reading rather
+     * than two because suspension always leaves the layer there.
+     */
+    function sendClaimed() {
+      if (state.mode !== 'insert') return
+      if (composerOwns(document.activeElement) !== true) return
+      enterNormal('sent · normal — i to type again')
+    }
+
+    function watchInputPhase() {
+      const sessionId = composerSessionId()
+      if (sessionId === null) return stopInputWatch()
+      if (inputWatch !== null && inputWatch.sessionId === sessionId) return
+      stopInputWatch()
+      const store = inputStateStore(sessionId)
+      if (store === null || store === undefined || typeof store.getSnapshot !== 'function') return
+      const read = () => {
+        try {
+          const snapshot = store.getSnapshot()
+          const phase = snapshot === null || snapshot === undefined ? undefined : snapshot.phase
+          return typeof phase === 'string' ? phase : 'plain'
+        } catch (error) {
+          return 'plain'
+        }
+      }
+      const watch = { sessionId, phase: read(), off: null }
+      inputWatch = watch
+      const onChange = () => {
+        const previous = watch.phase
+        const phase = read()
+        watch.phase = phase
+        // Only a transition out of `plain` is a new send. A session that is already
+        // busy when the layer starts watching must not switch the mode under the
+        // user, and the phases the machine walks through while busy are not new ones.
+        if (previous !== 'plain' || phase === 'plain') return
+        sendClaimed()
+      }
+      try {
+        watch.off = typeof store.subscribe === 'function' ? store.subscribe(onChange) : null
+      } catch (error) {
+        inputWatch = null
+      }
+    }
+
+    /**
+     * The fallback, for a profile where the input machine cannot be reached: the
+     * box itself is watched, several times, because the draft empties a tick or a
+     * second after the key.
      */
     function watchComposerSend() {
       if (state.suspended === true || state.mode !== 'insert') return
       if (composerCaret().text.trim() === '') return
+      // The subscription is the real signal; this is what runs if it could not be
+      // made. It looks twice and then stops, because a later look cannot tell a
+      // box that has not emptied yet from one the user has emptied themselves.
+      watchInputPhase()
       for (const timer of sendWatch) clearTimeout(timer)
       sendWatch = []
       const look = () => {
