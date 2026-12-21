@@ -724,11 +724,22 @@ rows back, the archive key moved back to the lowercase `a`, and the mirrored
 ## The cursor in the composer
 
 The composer is the one surface the layer does not own. Its text belongs to a
-Lexical contenteditable, so the draft is read, never written: every motion reads the
-live Selection, and every edit selects a range and asks the editor to apply it. The
-alternative — editing the text node directly — would desynchronise Lexical's model
-and be undone by its next render, which is the kind of bug that only appears once a
-reply is streaming.
+Lexical contenteditable, so the draft is read by walking the box's own paragraphs,
+and every motion and edit goes through the session's input machine: `captureInsertion()`
+names the caret as a span guarded by the editor's revision, and `insertText(text, span)`
+applies the change with the editor's own selection. The alternative — building a DOM
+range by hand and asking `execCommand` — is invisible to Lexical, which reconciles its
+caret and its model on the next render, so the motions looked dead in the running app
+while the suite, whose fake editor believed the DOM, stayed green. Two paths remain on
+purpose: the machine when the dock hands one over, and the DOM walk as the fallback for
+a host that wires fewer services.
+
+The ring normal mode draws around the input box is deliberately not the whole card,
+because the card also holds the dock with the model, access and permission controls, and
+a ring around it boxes those in with the text. The marker climbs from the editor to the
+highest ancestor that is still inside the card and does not contain the dock, which is
+the entry box in the app's shape and the editor itself when the dock shares a wrapper
+with it.
 
 `H` and `L` are deliberately absent from the draft motions. They are the fold keys,
 and because the input box holds the keys by default they would otherwise have made
@@ -797,3 +808,25 @@ mode is a click, which clears it on its own path. The call stays as an invariant
 than as a behaviour with a test: reading the state block is what found the same class of
 mistake once already, in the `state.armed` guards that named a flag the always-on
 refactor had removed.
+
+Eighteen mutations of the round that put the editing behind the input machine were each
+caught by a named assertion: the focused composer no longer winning over the first match
+in the document, the ring drawn round the whole card, the ring climbing past the dock,
+a control in the composer's own card read as outside the box, the dock's machine never
+captured, the draft walk reading `childNodes` directly, the same guard on the box's own
+roots, the app's caret ignored in favour of the DOM selection, the caret move never
+going through the editor, the machine move asking nothing, an edit applied to a
+collapsed span, a busy phase waking normal mode as well, a send from outside the box
+counting, the composer branch never sending, the box's own motions never tried, the
+synthetic `Enter` never dispatched, the block never drawn, and a delete keeping no
+register.
+
+Two of those needed the fake to be corrected first, and both corrections are about the
+harness, not the plugin. A detached fake field kept `document.activeElement` and its
+marker, so it answered for the composer in every later block; a browser drops focus when
+a focused node is removed, and the fake now does the same. The fake input machine's
+`reset()` clears its listeners while the layer still believes it is subscribed, and
+`watchInputPhase()` leaves an unchanged session alone, so a test that resets the machine
+must also name another session to make the layer take its subscription again; the test
+that covers a send from a control in the card does exactly that and asserts the listener
+count, because a subscription that was never taken is silent in both directions.

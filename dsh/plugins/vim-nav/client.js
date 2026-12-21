@@ -938,12 +938,96 @@ window.__ModuleLoader__.load({
      * have focused it already.
      */
     function composerInput() {
-      return (
-        document.querySelector('[data-composer-input]') ||
-        document.querySelector('[role="textbox"][aria-multiline="true"]') ||
-        document.querySelector('textarea') ||
-        null
-      )
+      // A pane can be kept mounted while another is on screen, and `querySelector`
+      // answers with the first match in document order rather than the one the user
+      // is looking at — so the composer that holds the focus wins and the first
+      // match is only the fallback.
+      const focused = composerFrom(document.activeElement)
+      if (focused !== null) return focused
+      return composerFrom(null)
+    }
+
+    /**
+     * The composer `element` belongs to, or the first in the document when it is
+     * given nothing. A control in the composer's own card (a model picker, an
+     * attachment button) still answers with that card's editor, so the keys stay
+     * with the box the control sits under.
+     */
+    function composerFrom(element) {
+      if (element === null || element === undefined) {
+        return (
+          document.querySelector('[data-composer-input]') ||
+          document.querySelector('[role="textbox"][aria-multiline="true"]') ||
+          document.querySelector('textarea') ||
+          null
+        )
+      }
+      if (typeof element.closest === 'function') {
+        const inside = element.closest('[data-composer-input]')
+        if (inside !== null && inside !== undefined) return inside
+        const card = element.closest('[data-composer-card]')
+        if (card !== null && card !== undefined && typeof card.querySelector === 'function') {
+          const inCard = card.querySelector('[data-composer-input]')
+          if (inCard !== null && inCard !== undefined) return inCard
+        }
+      }
+      if (element.tagName === 'TEXTAREA' || element.tagName === 'INPUT') return element
+      return null
+    }
+
+    /**
+     * The caret as the editor itself reports it, in the draft's own coordinates,
+     * or `null` when no input machine has been handed to the layer. The token also
+     * carries the draft revision an edit has to be made against, so it is kept
+     * whole rather than reduced to its start.
+     */
+    function composerInsertion() {
+      const actions = composerActions
+      if (actions === null || actions === undefined) return null
+      if (typeof actions.captureInsertion !== 'function') return null
+      try {
+        const span = actions.captureInsertion()
+        if (span === null || span === undefined || typeof span.start !== 'number') return null
+        return span
+      } catch {
+        return null
+      }
+    }
+
+    /**
+     * Move the editor's own selection to `index`, so the caret the user sees and
+     * the caret the editor holds are the same thing. A collapsed span with no text
+     * only selects the position: making the edit real through the editor is what
+     * the hand-built DOM range could never do, because Lexical reconciles its
+     * selection on the next render and would put the caret back.
+     *
+     * Returns `true` when the editor accepted the move, `false` when it refused
+     * (the revision moved on, the span did not resolve) and `null` when there is
+     * no input machine to ask.
+     */
+    function composerMachineMove(index) {
+      const token = composerInsertion()
+      if (token === null || typeof composerActions.insertText !== 'function') return null
+      try {
+        return composerActions.insertText('', { start: index, end: index, draftRev: token.draftRev }) === true
+      } catch {
+        return false
+      }
+    }
+
+    /**
+     * Make an edit through the editor. Empty `text` over a range deletes it, which
+     * is what the editor's own span replacement does with a collapsed selection.
+     * Returns `true` on acceptance, `false` on refusal and `null` with no machine.
+     */
+    function composerMachineEdit(from, to, text) {
+      const token = composerInsertion()
+      if (token === null || typeof composerActions.insertText !== 'function') return null
+      try {
+        return composerActions.insertText(text, { start: from, end: to, draftRev: token.draftRev }) === true
+      } catch {
+        return false
+      }
     }
 
     /**
@@ -1008,6 +1092,18 @@ window.__ModuleLoader__.load({
 
     /** The element marked as focused in normal mode. */
     let focusedElement = null
+
+    /**
+     * The session's own hand on the draft, captured from the composer-dock props.
+     * The composer is Lexical's, and its DOM is not a contract in two ways that
+     * bite: a DOM range set by hand does not move Lexical's own selection (its
+     * next reconciliation puts the caret back where it was), and an `execCommand`
+     * edit never enters the editor's state. The input machine is the contract —
+     * `captureInsertion` reports the caret in the draft's own coordinates and
+     * `insertText` makes an edit over one — so the layer asks it first and keeps
+     * the DOM walk as the fallback for a slot that hands no machine over.
+     */
+    let composerActions = null
 
     /**
      * The Vim cursor's bar, and the timers that watch for a send. They live here
@@ -1086,7 +1182,14 @@ window.__ModuleLoader__.load({
       if (input === null) return false
       if (element === input) return true
       if (typeof input.contains === 'function' && input.contains(element) === true) return true
-      return typeof element.closest === 'function' && element.closest('[data-composer-input]') !== null
+      // A control in the composer's own card (a model picker, an attachment button)
+      // is part of the box the user is typing in, so the keys stay with it. The card
+      // must be the SAME card, or a second pane's control would claim them.
+      if (typeof element.closest === 'function' && typeof input.closest === 'function') {
+        const card = element.closest('[data-composer-card]')
+        if (card !== null && card !== undefined && input.closest('[data-composer-card]') === card) return true
+      }
+      return false
     }
 
     /**
@@ -1147,15 +1250,31 @@ window.__ModuleLoader__.load({
      * The element the composer's focus ring is drawn on. The layer's own idea of
      * "the composer" is the Lexical editor, which is a box inside the card that
      * carries the border the user reads as the input box, so a ring there sits
-     * inside that border. The card is the frame that draws it, and the editor is
-     * the fallback for a frame without one.
+     * inside that border. The card now carries the frame, but it also carries the
+     * dock, so the ring is drawn on the entry section alone; the editor is the
+     * fallback for a frame without a card.
      */
     function composerRing() {
       const input = composerInput()
       if (input === null) return null
       if (typeof input.closest !== 'function') return input
       const card = input.closest('[data-composer-card]')
-      return card === null || card === undefined ? input : card
+      if (card === null || card === undefined) return input
+      // The card is not only the input box: it also holds the dock with the model,
+      // access and permission controls, and a ring around the card would draw a box
+      // around those, which is what the user reported. The ring belongs on the
+      // text-entry section, so it climbs from the editor to the highest ancestor
+      // that is still inside the card and does NOT contain the dock.
+      let reached = input
+      for (
+        let node = input.parentElement;
+        node !== null && node !== undefined && node !== card;
+        node = node.parentElement
+      ) {
+        if (typeof node.querySelector === 'function' && node.querySelector('[data-composer-dock]') !== null) break
+        reached = node
+      }
+      return reached
     }
 
     function markFocusedElement() {
@@ -1333,6 +1452,12 @@ window.__ModuleLoader__.load({
     /** Where the caret sits, as an index into that flattened draft. */
     function composerCaret() {
       const draft = composerDraft()
+      const last = draft.points === null ? draft.text.length : Math.max(0, draft.points.length - 1)
+      // The app's own caret is the authoritative reading. It is what the editor
+      // reconciles to, and the DOM selection can lag behind it or be a position the
+      // flattened points cannot name exactly.
+      const token = composerInsertion()
+      if (token !== null) return { ...draft, index: Math.max(0, Math.min(token.start, last)) }
       if (draft.points === null) {
         const field = draft.field
         const raw = field !== null && field !== undefined && typeof field.selectionStart === 'number' ? field.selectionStart : draft.text.length
@@ -1347,6 +1472,19 @@ window.__ModuleLoader__.load({
         const wanted = point[1] === null ? (point[0].childNodes?.length ?? 0) : point[1]
         if (wanted === range.startOffset) return { ...draft, index: at }
       }
+      // Nothing matched. A caret at the END of a text run carries an offset equal to
+      // the run's length, and a run of n characters only contributes offsets 0..n-1,
+      // so the position after its last character is the point that follows it — the
+      // common case for a caret where typing stopped, and the one that used to fall
+      // through to index 0 and look like "the cursor jumped to the start".
+      const container = range.startContainer
+      if (container !== null && container !== undefined && typeof container.data === 'string') {
+        let tail = -1
+        for (let at = 0; at < draft.points.length; at += 1) {
+          if (draft.points[at][0] === container) tail = at
+        }
+        if (tail >= 0) return { ...draft, index: Math.min(tail + 1, last) }
+      }
       return { ...draft, index: 0 }
     }
 
@@ -1355,6 +1493,21 @@ window.__ModuleLoader__.load({
       const draft = composerDraft()
       const last = draft.points === null ? draft.text.length : Math.max(0, draft.points.length - 1)
       const at = Math.max(0, Math.min(index, last))
+      // The editor's own selection comes first: a range built by hand here is
+      // invisible to Lexical, which reconciles its caret back on the next render,
+      // and that is why the motions appeared dead in the running app.
+      const moved = composerMachineMove(at)
+      if (moved === true) {
+        state.cursor = at
+        positionComposerBar()
+        return true
+      }
+      if (moved === false) {
+        // The editor refused the span, which a revision that moved on explains. A
+        // DOM range would be undone by the same reconciliation, so nothing is
+        // claimed as done.
+        return false
+      }
       if (draft.surface === null) {
         const field = draft.field
         if (field === null || field === undefined || typeof field.setSelectionRange !== 'function') return false
@@ -1531,6 +1684,15 @@ window.__ModuleLoader__.load({
     /** `x`: delete the character under the cursor, through the editor's own path. */
     function deleteComposerCharacter(at, text) {
       if (at >= text.length) return true
+      // The editor first. An `execCommand` deletion never enters Lexical's state,
+      // so its next render puts the character back — which is the "dd does nothing"
+      // in the report, seen one character at a time.
+      const throughEditor = composerMachineEdit(at, at + 1, '')
+      if (throughEditor === true) {
+        setComposerCaret(at)
+        return true
+      }
+      if (throughEditor === false) return false
       const draft = composerDraft()
       if (draft.surface === null) {
         const field = draft.field
@@ -1605,6 +1767,16 @@ window.__ModuleLoader__.load({
       const start = Math.max(0, Math.min(from, high, length))
       const end = Math.max(0, Math.min(high, length))
       if (end === start && text === '') return true
+      // The editor's own span replacement first, in the draft's coordinates. This is
+      // the only edit path that updates the editor's model, its undo history and its
+      // caret together; the selection-and-`execCommand` path below stays for the
+      // hosts that hand no input machine over, such as the test harness.
+      const throughEditor = composerMachineEdit(start, end, text)
+      if (throughEditor === true) {
+        setComposerCaret(start + text.length)
+        return true
+      }
+      if (throughEditor === false) return false
       const ask = () => {
         try {
           if (text !== '') return document.execCommand?.('insertText', false, text) === true
@@ -4116,7 +4288,20 @@ body[data-vimnav-region='right'] [data-vimnav-current] {
      * there — a standing "NORMAL" is the point, and only the panic switch turns it
      * into "OFF".
      */
-    function ModeBadge() {
+    function ModeBadge(props) {
+      // The dock hands the session's input machine to its occupants, and this is the
+      // plugin's only hand inside the session. It is kept because it is what makes a
+      // caret move or an edit real to the editor: `captureInsertion` reads the caret
+      // in the draft's own coordinates and `insertText` applies an edit over one,
+      // while a DOM range and `execCommand` are both invisible to Lexical.
+      if (
+        props !== null &&
+        props !== undefined &&
+        props.inputActions !== null &&
+        props.inputActions !== undefined
+      ) {
+        composerActions = props.inputActions
+      }
       const view = useVimNavState()
       if (view.ready !== true) return null
       const mode = view.suspended

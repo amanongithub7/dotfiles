@@ -510,6 +510,67 @@ function setDraft(value) {
 }
 setDraft('')
 
+/** Put the fake selection on a draft index, the way a render would. */
+function placeDraftCaret(index) {
+  const paragraphs = composer.children || []
+  let at = index
+  for (const paragraph of paragraphs) {
+    const text = paragraph.children[0]
+    const length = text !== undefined && typeof text.data === 'string' ? text.data.length : 0
+    if (at <= length) {
+      const range = new FakeRange()
+      range.setStart(text, at)
+      range.collapse()
+      selection.removeAllRanges()
+      selection.addRange(range)
+      return
+    }
+    at -= length + 1
+  }
+}
+
+/* ---------------------------------------------------------------- *
+ * The session's input machine, which the composer dock hands over.
+ *
+ * The app's composer is Lexical's, and two of its properties decide how the
+ * layer has to edit it: a DOM range set by hand never moves Lexical's own
+ * selection, because the next reconciliation puts the caret back, and an
+ * `execCommand` change never enters its state. The machine is the contract —
+ * `captureInsertion` reports the caret in the draft's own coordinates and
+ * `insertText` applies a change over one — so the fake keeps that shape and
+ * mirrors every accepted edit back into the DOM the way a render would.
+ * ---------------------------------------------------------------- */
+
+let machineArmed = false
+let machineText = ''
+let machineCaret = 0
+let machineRev = 1
+let machineRefuses = false
+const machineCalls = []
+const composerActions = {
+  captureInsertion() {
+    if (machineArmed !== true) return undefined
+    return { start: machineCaret, end: machineCaret, draftRev: machineRev }
+  },
+  insertText(text, span) {
+    machineCalls.push({
+      text,
+      start: span === null || span === undefined ? null : span.start,
+      end: span === null || span === undefined ? null : span.end,
+      rev: span === null || span === undefined ? null : span.draftRev,
+    })
+    if (machineArmed !== true) return false
+    if (machineRefuses === true) return false
+    if (span === null || span === undefined || span.draftRev !== machineRev) return false
+    machineText = `${machineText.slice(0, span.start)}${text}${machineText.slice(span.end)}`
+    machineCaret = span.start + text.length
+    machineRev += 1
+    setDraft(machineText)
+    placeDraftCaret(machineCaret)
+    return true
+  },
+}
+
 /* ---------------------------------------------------------------- *
  * A very small React, plus the window and the event bus.
  * ---------------------------------------------------------------- */
@@ -2158,6 +2219,188 @@ fireKey({ key: 'j', code: 'KeyJ', ctrlKey: true })
 assert.equal(state.focus, 'composer', 'and Ctrl-j is back in the input box')
 assert.equal(VN.composerCursorVisible(), true, 'with the cursor again')
 
+/* ------------------------------------------------------------------ *
+ * The editor's own input machine is the seam an edit has to cross.
+ *
+ * The composer is Lexical's, and two of its properties decide the design: a DOM
+ * range set by hand never moves Lexical's own selection, because the next
+ * reconciliation puts the caret back, and an `execCommand` change never enters its
+ * state at all. The composer dock hands the session's input machine to its
+ * occupants, so the badge keeps it and every motion and edit goes through it —
+ * `captureInsertion` for the caret in the draft's own coordinates, `insertText`
+ * over a span for a change. These tests arm it the way the app does, through the
+ * badge's props.
+ * ------------------------------------------------------------------ */
+
+machineArmed = true
+machineRefuses = false
+machineRev = 1
+machineCaret = 0
+machineText = 'alpha beta'
+setDraft('alpha beta')
+badge.component({ useVimNavState: () => state, inputActions: composerActions })
+
+// The editor's caret beats the DOM selection. The reading the layer used came from
+// a range it had written itself, which Lexical reconciled away, and at the end of a
+// run that range matched no point at all — so the cursor read as index 0, which is
+// the reported jump to the start of the box.
+machineCaret = 6
+placeDraftCaret(0)
+VN.focusComposerNormal()
+assert.equal(VN.composerCaret().index, 6, 'the caret is read from the editor, not from the DOM selection')
+
+machineCalls.length = 0
+fireKey({ key: 'h', code: 'KeyH' })
+assert.deepEqual(
+  machineCalls[0],
+  { text: '', start: 5, end: 5, rev: 1 },
+  'a motion asks the editor for a collapsed span at the target',
+)
+assert.equal(machineCaret, 5, 'and the editor moved its own caret')
+assert.deepEqual(
+  [machineCalls.at(-1).start, machineCalls.at(-1).end],
+  [5, 5],
+  'with the move itself made through the editor, not through a DOM range',
+)
+
+machineCalls.length = 0
+execCommands.length = 0
+fireKey({ key: 'x', code: 'KeyX' })
+assert.deepEqual(machineCalls[0], { text: '', start: 5, end: 6, rev: 2 }, 'x deletes through the editor')
+assert.equal(machineText, 'alphabeta', 'which applies the deletion')
+assert.equal(execCommands.length, 0, 'and the DOM path is not touched at all')
+assert.equal(VN.composerCaret().index, 5, 'with the caret where the character was')
+
+// A pane can stay mounted behind the one on screen, so the field the user is in wins
+// over whichever composer comes first in the document.
+const decoyField = new FakeElement('div', { 'data-composer-input': '', role: 'textbox', 'aria-multiline': 'true' })
+decoyField.ownerDocument = document
+decoyField.isContentEditable = true
+body.children.unshift(decoyField)
+VN.focusComposerNormal()
+assert.equal(VN.composerCaret().index, 5, 'the composer that holds the focus is the one the keys read')
+body.children.splice(body.children.indexOf(decoyField), 1)
+decoyField.parentElement = null
+
+// The dock's own controls sit inside the same card as the editor, so a control there
+// is not "outside the box": a send from it still ends insert mode. The session mark
+// belongs to this block, because the send block above took its own away.
+const machineCard = new FakeElement('div')
+machineCard.ownerDocument = document
+machineCard.setAttribute('data-composer-card', '')
+const machineDock = new FakeElement('div')
+machineDock.ownerDocument = document
+machineDock.setAttribute('data-composer-dock', '')
+body.children.splice(body.children.indexOf(composer), 1)
+machineCard.children = [composer, machineDock]
+composer.parentElement = machineCard
+machineDock.parentElement = machineCard
+machineCard.parentElement = body
+body.children.push(machineCard)
+const dockSession = add('div', { 'data-conversation-session': 'session:dock' })
+inputMachine.setPhase('plain')
+VN.focusComposerNormal()
+assert.equal(inputMachine.listeners.length, 1, 'the session with a card open is subscribed to')
+fireKey({ key: 'i', code: 'KeyI' })
+assert.equal(state.mode, 'insert', 'i is how the box is typed in, in a card')
+machineDock.focus()
+inputMachine.setPhase('sending')
+assert.equal(state.mode, 'normal', 'a send with a control in the card focused still ends insert')
+body.children.splice(body.children.indexOf(machineCard), 1)
+body.children.push(composer)
+composer.parentElement = body
+machineCard.children = []
+machineDock.children = []
+body.children.splice(body.children.indexOf(dockSession), 1)
+dockSession.parentElement = null
+VN.focusComposerNormal()
+
+setDraft('alpha\nbeta')
+machineText = 'alpha\nbeta'
+machineCaret = 1
+machineRev = 1
+VN.setComposerCaret(1)
+machineCalls.length = 0
+fireKey({ key: 'd', code: 'KeyD' })
+fireKey({ key: 'd', code: 'KeyD' })
+assert.deepEqual(
+  [machineCalls[0].start, machineCalls[0].end],
+  [0, 6],
+  'dd takes the line with its break, in the editor',
+)
+assert.equal(machineText, 'beta', 'leaving the line below as the draft')
+assert.equal(state.lastAction, 'deleted 6 · alpha⏎', 'and reads the same as the fallback path')
+
+// A refusal is reported rather than worked around: a revision the edit no longer
+// matches cannot be repaired with a DOM write, which the editor would revert.
+machineRefuses = true
+machineCalls.length = 0
+execCommands.length = 0
+fireKey({ key: 'x', code: 'KeyX' })
+assert.equal(machineCalls.length, 1, 'x still asks the editor once')
+assert.equal(execCommands.length, 0, 'and does not fall back to the DOM when the editor refuses')
+
+// With no machine armed, the DOM path is the fallback — and a caret at the end of a
+// text run has to read as the end of the draft, not as its start.
+machineArmed = false
+machineRefuses = false
+setDraft('the quick brown fox')
+placeDraftCaret(19)
+VN.focusComposerNormal()
+assert.equal(VN.composerCaret().index, 19, 'a caret at the end of a run reads as the end of the draft')
+execCommands.length = 0
+VN.setComposerCaret(18)
+fireKey({ key: 'x', code: 'KeyX' })
+assert.equal(execCommands.join(','), 'delete', 'and with no machine the DOM path still deletes')
+
+// The ring is the entry box, not the whole card. The card also holds the dock with
+// the model and access controls, and a ring around the card drew a box around those.
+const ringCard = new FakeElement('div')
+ringCard.setAttribute('data-composer-card', '')
+const ringEntry = new FakeElement('div')
+const ringDock = new FakeElement('div')
+ringDock.setAttribute('data-composer-dock', '')
+ringCard.children = [ringEntry, ringDock]
+ringEntry.children = [composer]
+ringDock.children = []
+composer.parentElement = ringEntry
+ringEntry.parentElement = ringCard
+ringDock.parentElement = ringCard
+body.children.splice(body.children.indexOf(composer), 1)
+ringCard.parentElement = body
+body.children.push(ringCard)
+VN.focusComposerNormal()
+assert.equal(ringCard.getAttribute('data-vimnav-focus'), null, 'the card, with the dock inside it, wears no ring')
+assert.equal(ringEntry.getAttribute('data-vimnav-focus'), 'composer', 'the entry box around the editor does')
+assert.equal(composer.getAttribute('data-vimnav-focus'), null, 'and the editor inside it does not')
+
+// The other shape: the dock sits inside the same wrapper as the editor, so the ring
+// has to stop at the editor itself rather than box the controls in with it.
+const nestedCard = new FakeElement('div')
+nestedCard.setAttribute('data-composer-card', '')
+const nestedPanel = new FakeElement('div')
+const nestedDock = new FakeElement('div')
+nestedDock.setAttribute('data-composer-dock', '')
+nestedPanel.children = [composer, nestedDock]
+nestedDock.children = []
+nestedCard.children = [nestedPanel]
+ringEntry.children = []
+ringDock.children = []
+body.children.splice(body.children.indexOf(ringCard), 1)
+body.children.push(nestedCard)
+composer.parentElement = nestedPanel
+nestedPanel.parentElement = nestedCard
+nestedDock.parentElement = nestedPanel
+nestedCard.parentElement = body
+VN.focusComposerNormal()
+assert.equal(nestedPanel.getAttribute('data-vimnav-focus'), null, 'a wrapper holding the dock wears no ring')
+assert.equal(composer.getAttribute('data-vimnav-focus'), 'composer', 'the editor inside it wears the ring instead')
+nestedCard.children = []
+nestedPanel.children = []
+body.children.splice(body.children.indexOf(nestedCard), 1)
+body.children.push(composer)
+composer.parentElement = body
+
 // A plain field has no paragraphs to walk, so the motions read and write its
 // selection instead. This is the fallback path, not the one the app uses.
 composer.removeAttribute('data-composer-input')
@@ -2184,7 +2427,11 @@ fireKey({ key: 'x', code: 'KeyX' })
 assert.equal(field.value, 'acdef', 'x deletes the character under the cursor in a plain field')
 assert.equal(field.selectionStart, 1, 'leaving the caret where the deletion happened')
 
-// Put the contenteditable back, because the render checks below need it.
+// Put the contenteditable back, because the render checks below need it. Removing a
+// focused element takes the focus with it in a browser, so the fake gives it up too,
+// and the field stops answering for the composer's own attribute.
+field.blur()
+field.removeAttribute('data-composer-input')
 field.parentElement = null
 body.children = body.children.filter((node) => node !== field)
 composer.setAttribute('data-composer-input', '')
@@ -2229,21 +2476,26 @@ assert.equal(state.region, 'session', 'Ctrl-l comes back to the session')
 assert.equal(body.getAttribute('data-vimnav-region'), 'session', 'and the body names the session again')
 assert.equal(composer.getAttribute('data-vimnav-focus'), 'composer', 'with the ring back on the box')
 
-// The ring belongs on the card the border is drawn on, not on the editor inside
-// it, where it reads as a box inside a box: the app puts `data-composer-card` on
-// the frame that holds the editor, the dock and the attachment row.
+// The ring belongs on the box the user types in, which is a section of the card
+// rather than the card itself: the app puts `data-composer-card` on the frame that
+// holds the editor, the dock and the attachment row, and a ring around all of that
+// drew a box around the model and access controls as well.
 const composerCard = new FakeElement('div', { 'data-composer-card': '' })
 composerCard.ownerDocument = document
 body.appendChild(composerCard)
 composerCard.appendChild(composer)
 VN.focusComposerNormal()
-assert.equal(composerCard.getAttribute('data-vimnav-focus'), 'composer', 'the ring is drawn on the composer card')
-assert.equal(composer.hasAttribute('data-vimnav-focus'), false, 'and not on the editor inside it')
+assert.equal(
+  composer.getAttribute('data-vimnav-focus'),
+  'composer',
+  'a card that holds the editor directly rings the editor',
+)
+assert.equal(composerCard.hasAttribute('data-vimnav-focus'), false, 'and never the card around it')
 body.appendChild(composer)
 body.children.splice(body.children.indexOf(composerCard), 1)
 composerCard.parentElement = null
 VN.focusComposerNormal()
-assert.equal(composer.getAttribute('data-vimnav-focus'), 'composer', 'and a frame without a card rings the editor')
+assert.equal(composer.getAttribute('data-vimnav-focus'), 'composer', 'and the ring is back on the box')
 
 suspend('test')
 assert.equal(body.getAttribute('data-vimnav-region'), null, 'and off takes the name away with the rest')
