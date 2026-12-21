@@ -14,7 +14,7 @@ local M = {}
 
 ---@class OrgIndexOpts
 ---@field root? string                Directory to index.
----@field index? string               Output file; defaults to `<root>/.config/index.org`.
+---@field index? string               Output file; defaults to `<root>/index.org`.
 ---@field ignore? string[]            Basenames never listed and never read.
 ---@field skip_empty_dirs? boolean    Leave out directories with nothing under them.
 ---@field refresh_buffer? boolean     Reload an unmodified index.org buffer after a write.
@@ -35,10 +35,9 @@ local defaults = {
 ---@return OrgIndexOpts
 local function resolve(o)
   local t = vim.tbl_deep_extend("force", {}, defaults, o or {})
-  -- Written into `.config/` so the generated file is invisible to the agenda
-  -- globs (`**` skips dot directories; org.utils/fs.lua:464-473) and cannot
-  -- list itself.
-  t.index = t.index or (t.root .. "/.config/index.org")
+  -- Stays at the root of `~/org`, where it is read from; the walk below still
+  -- skips hidden entries, so `~/org/.config/` is never listed in it.
+  t.index = t.index or (t.root .. "/index.org")
   return t
 end
 
