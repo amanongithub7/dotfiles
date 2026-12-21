@@ -222,7 +222,7 @@ export PATH="$PATH:/Users/aman/.local/bin"
 source ~/.zsh_functions/venv_wrapper.sh
 
 # load private key into the ssh agent
-ssh-add --apple-use-keychain ~/.ssh/id_ed25519
+ssh-add --apple-use-keychain ~/.ssh/id_ed25519 &> /dev/null
 
 # required by pyenv
 # NOTE: deliberately NOT `eval "$(pyenv init -)"` -- that runs `pyenv rehash` on
