@@ -476,12 +476,22 @@ bindings, all of them `Cmd`-modified, and no `Ctrl`-only chord anywhere.
 Three rules come from the same source, and they are why `client.js` reads no
 other service:
 
-- A browser bundle resolves services through its own `inject` array. Reading a
-  service it did not declare throws `cannot get property "<name>" without
-  inject`, and a throw out of `apply` fails the whole fiber rather than one
-  call, which is why the returned object declares `inject: ['slots']` and the
-  optional `ctx.shortcuts` read sits inside a `try`/`catch` whose catch body
-  touches no service.
+- A browser bundle resolves services through the context proxy, and what it
+  refuses is narrower than the first reading of it suggested. The proxy's `get`
+  trap (`@deepseek-ai/cordis/src/reflect.ts:146-186`) returns anything already on
+  the context, then an accessor's value, and otherwise walks the fiber chain
+  looking for a provision whose name matches — without consulting `inject` at
+  all. The message that started this rule, `cannot get property "<name>" without
+  inject`, is what falls out when the walk runs out of fibers; the neighbouring
+  `cannot get required service "<name>" in inactive context` is the one reserved
+  for a dependency the caller did declare and that is not active yet. So an
+  undeclared read succeeds whenever a plugin further up the chain provides the
+  service, which is why the `conversation` service is reachable here through the
+  guarded `clientService('conversation')` helper even though the object declares
+  only `inject: ['slots']`. That helper keeps its `try`/`catch` because a throw
+  out of `apply` fails the whole fiber rather than one call, and because a thinner
+  profile may genuinely not have the service; the optional `ctx.shortcuts` read is
+  guarded the same way.
 - No shipped client bundle in the application reads `ctx.logger`, and no
   shipped `inject` array names `logger`, so the client surface has no logger
   service: the browser half logs with the plain `console`.
