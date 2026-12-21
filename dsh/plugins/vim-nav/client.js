@@ -1143,6 +1143,21 @@ window.__ModuleLoader__.load({
       return true
     }
 
+    /**
+     * The element the composer's focus ring is drawn on. The layer's own idea of
+     * "the composer" is the Lexical editor, which is a box inside the card that
+     * carries the border the user reads as the input box, so a ring there sits
+     * inside that border. The card is the frame that draws it, and the editor is
+     * the fallback for a frame without one.
+     */
+    function composerRing() {
+      const input = composerInput()
+      if (input === null) return null
+      if (typeof input.closest !== 'function') return input
+      const card = input.closest('[data-composer-card]')
+      return card === null || card === undefined ? input : card
+    }
+
     function markFocusedElement() {
       // Which window has the keys, written where the drawing can read it. The row
       // cursor and the composer ring are two different markers, and both used to be
@@ -1165,7 +1180,7 @@ window.__ModuleLoader__.load({
       let kind = ''
       if (state.suspended === false && state.region === 'session') {
         kind = state.focus === 'transcript' ? 'transcript' : 'composer'
-        target = kind === 'transcript' ? transcriptScroller() : composerInput()
+        target = kind === 'transcript' ? transcriptScroller() : composerRing()
       }
       if (focusedElement !== null && focusedElement !== target) {
         focusedElement.removeAttribute?.(FOCUS_ATTRIBUTE)
@@ -1248,6 +1263,24 @@ window.__ModuleLoader__.load({
      * the Lexical root is reconciled away on the next render.
      * ------------------------------------------------------------------ */
 
+    /**
+     * The children of a node, as an array. A browser hands back a live `NodeList`,
+     * which is array-like and not an Array, so `Array.isArray(node.childNodes)` is
+     * false there: reading it that way made every node look like a leaf and the
+     * composer's draft look empty, which cost a round of the cursor and every
+     * operator in it. The test harness now stores its children in a plain array and
+     * hands back the same `NodeList` shape, so the two cannot drift again.
+     */
+    function childNodesOf(node) {
+      const children = node === null || node === undefined ? null : node.childNodes
+      if (children === null || children === undefined) return []
+      if (Array.isArray(children) === true) return children
+      if (typeof children.length !== 'number') return []
+      const list = []
+      for (let at = 0; at < children.length; at += 1) list.push(children[at])
+      return list
+    }
+
     function composerSurface() {
       const input = composerInput()
       if (input === null || input === undefined) return null
@@ -1270,7 +1303,7 @@ window.__ModuleLoader__.load({
       const characters = []
       const points = []
       const visit = (node) => {
-        const children = Array.isArray(node.childNodes) ? node.childNodes : []
+        const children = childNodesOf(node)
         if (children.length === 0) {
           if (node.nodeType === 3) {
             const data = typeof node.data === 'string' ? node.data : ''
@@ -1291,7 +1324,7 @@ window.__ModuleLoader__.load({
         }
         for (const child of children) visit(child)
       }
-      const roots = Array.isArray(surface.childNodes) ? surface.childNodes : []
+      const roots = childNodesOf(surface)
       for (const child of roots) visit(child)
       points.push([surface, null])
       return { surface, field: null, text: characters.join(''), points }

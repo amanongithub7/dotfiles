@@ -54,7 +54,10 @@ the way.
 Normal mode keeps the composer focused and hides its caret, so the box still
 receives the caret back instantly when you press `i`, but nothing looks like a
 place to type in the meantime. The mode is drawn twice: a ring marks the half of
-the session that has the keys — solid on the input box, dashed on the messages —
+the session that has the keys — solid on the composer card, dashed on the messages —
+and the card is the frame the app draws the border on (`data-composer-card`), so the
+ring sits on the box a person reads as the input box rather than on the Lexical editor
+inside it, which is the fallback for a frame that has no card
 and a `NORMAL`/`INSERT` badge sits in the row under the composer beside the token
 and cost readouts, which is where the eye already goes for the state of a session.
 
@@ -777,6 +780,16 @@ never reaching the register. Two of those only bit after the tests were sharpene
 paste test had put the cursor at the end of the draft, where before and after are the
 same place, and the pending-command test had pressed a key the operator branch eats
 before it could reach the mode change it was testing.
+
+Four more mutations close the round that followed, each caught: reading the composer's
+children only when `childNodes` is an Array, the same guard on the box's own roots, a
+ring that never reaches the card, and a ring that assumes every frame ships one. The
+first two are the bug that made normal mode look inert in a live window while the suite
+stayed green: a browser hands back a live `NodeList`, for which `Array.isArray` is
+false, so every node looked like a leaf, the draft read as empty, the cursor collapsed
+to index zero and each operator became a no-op, and the fake agreed because it stored
+its children in a plain array. It now hands back a `NodeList`-shaped view of that array,
+which is what turns those two mutations into failing tests instead of a second report.
 
 One mutation survives on purpose. `enterNormal` clears a pending command as well, and
 that clear is unreachable, because the only key that starts insert mode from normal

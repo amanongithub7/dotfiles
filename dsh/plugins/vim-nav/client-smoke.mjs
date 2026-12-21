@@ -24,16 +24,30 @@ const source = readFileSync(join(here, 'client.js'), 'utf8')
 
 let nextId = 0
 
+/**
+ * A NodeList, as far as the layer can tell: array-like rather than an array, with
+ * `item` and a length. A real `childNodes` is live and indexable and is NOT an
+ * Array, and a fake that hands back a plain array is friendlier than the browser
+ * in the one way that matters here.
+ */
+function nodeListOf(list) {
+  const view = { length: list.length, item: (at) => (at >= 0 && at < list.length ? list[at] : null) }
+  for (let at = 0; at < list.length; at += 1) view[at] = list[at]
+  return view
+}
+
 class FakeElement {
   constructor(tag, attributes = {}) {
     this.tagName = tag.toUpperCase()
     this.attributes = { ...attributes }
     this.children = []
     // A real node is reachable both ways, and `childNodes` is the one the layer
-    // walks when it reads the composer's draft, so the fake keeps them the same
-    // list rather than growing a second one.
+    // walks when it reads the composer's draft. It is a live `NodeList` there and
+    // was a plain array here, which is how an empty-draft read stayed green for a
+    // round: the fake handed the layer a collection that answered `Array.isArray`
+    // the way no browser does.
     Object.defineProperty(this, 'childNodes', {
-      get: () => this.children,
+      get: () => nodeListOf(this.children),
       set: (value) => {
         this.children = value
       },
@@ -2214,6 +2228,22 @@ fireKey({ key: 'l', code: 'KeyL', ctrlKey: true })
 assert.equal(state.region, 'session', 'Ctrl-l comes back to the session')
 assert.equal(body.getAttribute('data-vimnav-region'), 'session', 'and the body names the session again')
 assert.equal(composer.getAttribute('data-vimnav-focus'), 'composer', 'with the ring back on the box')
+
+// The ring belongs on the card the border is drawn on, not on the editor inside
+// it, where it reads as a box inside a box: the app puts `data-composer-card` on
+// the frame that holds the editor, the dock and the attachment row.
+const composerCard = new FakeElement('div', { 'data-composer-card': '' })
+composerCard.ownerDocument = document
+body.appendChild(composerCard)
+composerCard.appendChild(composer)
+VN.focusComposerNormal()
+assert.equal(composerCard.getAttribute('data-vimnav-focus'), 'composer', 'the ring is drawn on the composer card')
+assert.equal(composer.hasAttribute('data-vimnav-focus'), false, 'and not on the editor inside it')
+body.appendChild(composer)
+body.children.splice(body.children.indexOf(composerCard), 1)
+composerCard.parentElement = null
+VN.focusComposerNormal()
+assert.equal(composer.getAttribute('data-vimnav-focus'), 'composer', 'and a frame without a card rings the editor')
 
 suspend('test')
 assert.equal(body.getAttribute('data-vimnav-region'), null, 'and off takes the name away with the rest')
