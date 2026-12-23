@@ -320,6 +320,11 @@ vim.schedule(function()
     { "<leader>ads", desc = "Add Selection to DSH TUI" },
     { "<leader>adt", desc = "Add File Under Cursor to DSH TUI" },
     { "<leader>b", desc = "buffers", icon = "󰈔" },
+    -- bufferline's namespace. LazyVim's <leader>b bufferline keys are purged
+    -- above, so everything the bar offers lives under <leader>B.
+    { "<leader>B", group = "bufferline" },
+    { "<leader>Bs", group = "sort" },
+    { "<leader>Bg", group = "buffer groups" },
     { "<leader>m", group = "bookmarks", icon = "󰂺" },
     { "<leader>o", group = "org", icon = "󱇗" },
     -- org.nvim calls its own keys "org: ..." and leaves its groups bare; the
