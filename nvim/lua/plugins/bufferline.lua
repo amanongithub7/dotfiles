@@ -12,51 +12,18 @@
 -- All keys live under <leader>B. LazyVim's own <leader>b bufferline keys are
 -- purged in lua/config/keymaps.lua, and `[b` / `]b` / `[B` / `]B` / `<S-h>` /
 -- `<S-l>` stay as LazyVim defines them.
-
--- Group matchers are evaluated in `pairs` order (lazy.nvim/bufferline.nvim/lua/
--- bufferline/groups.lua:195), so they must be mutually exclusive: only one of
--- the four below can ever claim a buffer, and `other` is what the first three
--- leave behind.
-local function classify(path)
-  local lower = (path or ""):lower()
-  local file = lower:match("[^/]*$") or lower
-  local is_test = lower:match("[/\\]tests?/") ~= nil
-    or lower:match("[/\\]specs?/") ~= nil
-    or file:match("^test_") ~= nil
-    or file:match("_test%.") ~= nil
-    or file:match("_spec%.") ~= nil
-  if is_test then
-    return "tests"
-  end
-  if lower:match("%.md$") or lower:match("%.rst$") or lower:match("%.org$") or lower:match("%.tex$") or lower:match("%.txt$") then
-    return "docs"
-  end
-  if
-    lower:match("%.py$")
-    or lower:match("%.lua$")
-    or lower:match("%.ipynb$")
-    or lower:match("%.qmd$")
-    or lower:match("%.sh$")
-    or lower:match("%.r$")
-  then
-    return "main"
-  end
-  return "other"
-end
-
-local function match(group)
-  -- buf.path and buf.name are the non-deprecated fields; `filename`, which the
-  -- plugin's own docs still use, triggers a vim.deprecate warning.
-  return function(buf)
-    return classify(buf.path) == group
-  end
-end
+--
+-- The current-buffer indicator is left at the plugin default (the "▎" block
+-- icon). An underline indicator was tried and rejected: at this font size a
+-- hairline under the whole tab reads worse than a solid edge.
+local groups = require("config.buffer-groups")
 
 return {
   "akinsho/bufferline.nvim",
   version = "*",
   dependencies = "nvim-tree/nvim-web-devicons",
   keys = {
+    { "<leader>BG", function() groups.toggle() end, desc = "Toggle Buffer Groups" },
     { "<leader>Bp", "<Cmd>BufferLineTogglePin<CR>", desc = "Toggle Pin" },
     { "<leader>BP", "<Cmd>BufferLineGroupClose ungrouped<CR>", desc = "Delete Unpinned Buffers" },
     { "<leader>Bh", "<Cmd>BufferLineMovePrev<CR>", desc = "Move Buffer Left" },
@@ -79,7 +46,6 @@ return {
       -- JetBrainsMono Nerd Font for these five code points
       return n.raise(n.ordinal)
     end
-    o.indicator = { style = "underline" }
     o.show_buffer_icons = true
     o.always_show_bufferline = true
     o.persist_buffer_sort = true
@@ -105,12 +71,7 @@ return {
     end
     o.groups = {
       options = { toggle_hidden_on_enter = true },
-      items = {
-        { name = "main", priority = 1, matcher = match("main") },
-        { name = "docs", priority = 2, matcher = match("docs") },
-        { name = "tests", priority = 3, matcher = match("tests") },
-        { name = "other", priority = 4, matcher = match("other") },
-      },
+      items = groups.items,
     }
     opts.options = o
     return opts
