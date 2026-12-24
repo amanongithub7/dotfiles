@@ -1,0 +1,39 @@
+[user]
+	name = aman
+	email = 40956188+amanongithub7@users.noreply.github.com
+[color]
+	ui = true
+[core]
+	editor = vim
+	sshCommand = ssh -o ControlMaster=no
+	pager = delta
+[http]
+	sslBackend = openssl
+	postBuffer = 524288000
+	lowSpeedLimit = 0
+	lowSpeedTime = 999999
+[credential]
+	helper = store
+[filter "lfs"]
+	clean = git-lfs clean -- %f
+	smudge = git-lfs smudge -- %f
+	process = git-lfs filter-process
+	required = true
+[alias]
+	pushall = !git remote | xargs -L1 git push --all
+[url "git@github.com:"]
+	insteadOf = https://github.com/
+	insteadOf = git://github.com/
+# delta: colourised diffs. The colours come from the flavour fragment in
+# ~/dotfiles/delta, reached through the active.gitconfig symlink, so switching
+# flavour means repointing that symlink (delta re-reads git config per run).
+[interactive]
+	diffFilter = delta --color-only
+[delta]
+	navigate = true
+	line-numbers = true
+	hyperlinks = true
+[merge]
+	conflictStyle = zdiff3
+[include]
+	path = ~/dotfiles/delta/active.gitconfig

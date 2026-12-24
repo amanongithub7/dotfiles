@@ -419,9 +419,9 @@ gen_lazygit_themes() {
   seed_if_missing "$DOT/lazygit/tokyonight-night.yml" "$DOT/lazygit/config.yml"
 }
 
-# NOT WIRED: btop is not installed on this machine, and opencode's own theme
-# mechanism has not been established. The files are vendored into the repo so
-# they are ready and version-controlled, but nothing reads them yet.
+# btop reads these through the ~/.config/btop symlink, and btop.conf pins the
+# flavour by name; only the tokyonight variants exist, so the pin stays on that
+# family even when another family is active elsewhere.
 gen_btop_themes() {
   local flavor src
   for flavor in "${FLAVORS[@]}"; do
@@ -449,8 +449,9 @@ gen_opencode_themes() {
   done
 }
 
-# delta is not installed. Its config is an INCLUDE fragment meant to be pulled
-# into ~/.gitconfig via include.path, so it cannot simply be dropped in place.
+# delta's config is an INCLUDE fragment meant to be pulled into ~/.gitconfig via
+# include.path, so it cannot simply be dropped in place. ~/.gitconfig includes
+# delta/active.gitconfig, the symlink that names the flavour in use.
 gen_delta_themes() {
   local flavor src
   for flavor in "${FLAVORS[@]}"; do

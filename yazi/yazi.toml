@@ -27,6 +27,34 @@ run  = "pdf-dark"
 mime = "application/pdf"
 run  = "pdf-dark"
 
+# duckdb-table.yazi (local plugin) renders data files as tables through the
+# duckdb CLI, which has to be on PATH, and lists the tables inside a duckdb
+# database. `.json` and `.txt` are deliberately left to yazi's own previewers;
+# add them here if you would rather see them as tables.
+[[plugin.prepend_previewers]]
+url  = "*.csv"
+run  = "duckdb-table"
+
+[[plugin.prepend_previewers]]
+url  = "*.tsv"
+run  = "duckdb-table"
+
+[[plugin.prepend_previewers]]
+url  = "*.parquet"
+run  = "duckdb-table"
+
+[[plugin.prepend_previewers]]
+url  = "*.xlsx"
+run  = "duckdb-table"
+
+[[plugin.prepend_previewers]]
+url  = "*.db"
+run  = "duckdb-table"
+
+[[plugin.prepend_previewers]]
+url  = "*.duckdb"
+run  = "duckdb-table"
+
 [preview]
 image_alloc = "ueberzug"
 max_width = 1200

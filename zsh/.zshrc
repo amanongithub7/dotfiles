@@ -165,9 +165,10 @@ zstyle ':fzf-tab:*' use-fzf-default-opts yes
 # use lessfilter for previews
 zstyle ':fzf-tab:complete:*:*' fzf-preview 'less ${(Q)realpath}'
 
-# fuzzy finder and zoxide initialization
+# fuzzy finder, zoxide and direnv initialization
 eval "$(fzf --zsh)"
 eval "$(zoxide init zsh)"
+eval "$(direnv hook zsh)"
 
 # load powerlevel10k
 # to customize prompt, run `p10k configure` or edit ~/.p10k.zsh.

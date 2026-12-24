@@ -27,6 +27,6 @@ theme file is generated from them. See **[themes/README.md](themes/README.md)**
 for the architecture, the full list of consumers, what updates live versus what
 needs a restart, and how to add a flavour.
 
-Neovim, tmux, ghostty, bat, eza, fzf, yazi, JankyBorders, lazygit, gitui and
-Zotero are all wired up. btop, delta and opencode have vendored themes ready but
-are not wired to anything yet.
+Neovim, tmux, ghostty, bat, eza, fzf, yazi, JankyBorders, lazygit, gitui, btop,
+delta and Zotero are all wired up. opencode has vendored themes ready but is not
+wired to anything yet.
