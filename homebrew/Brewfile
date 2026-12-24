@@ -1,6 +1,4 @@
 tap "anomalyco/tap"
-tap "asmvik/formulae"
-tap "cjbassi/gotop"
 tap "cormacrelf/tap"
 tap "felixkratz/formulae"
 tap "hmbown/deepseek-tui"
@@ -9,8 +7,6 @@ tap "nikitabobko/tap"
 brew "xz"
 # Zstandard is a real-time compression algorithm
 brew "zstd"
-# Plugin manager for zsh, inspired by oh-my-zsh and vundle
-brew "antigen"
 # Cryptography and SSL/TLS Toolkit
 brew "openssl@3"
 # Another unofficial Qt installer
@@ -19,6 +15,8 @@ brew "aqtinstall"
 brew "bat"
 # Bash scripts that integrate bat with various command-line tools
 brew "bat-extras"
+# Resource monitor that shows usage and stats for processor, memory, disks, network and processes
+brew "btop"
 # Parser generator
 brew "bison"
 # Collection of portable C++ source libraries
@@ -35,8 +33,14 @@ brew "chafa"
 brew "cmake"
 # Suite of command-line tools for converting to and working with CSV
 brew "csvkit"
+# Command-line CSV viewer
+brew "csvlens"
 # Control the macOS dark mode from the command-line
 brew "dark-mode"
+# Load and unload environment variables depending on the current directory
+brew "direnv"
+# Embeddable SQL OLAP database management system
+brew "duckdb"
 # Secure hashing function
 brew "libb2"
 # Interpreter for PostScript and PDF
@@ -69,8 +73,12 @@ brew "geckodriver"
 brew "gh"
 # Git extension for versioning large files
 brew "git-lfs"
+# Syntax-highlighting pager for git and diff output
+brew "git-delta"
 # Blazing fast terminal-ui for git written in rust
 brew "gitui"
+# Render markdown on the CLI
+brew "glow"
 # Google Testing and Mocking Framework
 brew "googletest"
 # Terminal based graphical activity monitor inspired by gtop and vtop
@@ -105,6 +113,8 @@ brew "pinentry-mac"
 brew "pipx"
 # Paste PNG into files
 brew "pngpaste"
+# TUI for viewing and editing markdown files as presentations
+brew "presenterm"
 # Fast, disk space efficient package manager
 brew "pnpm"
 # Python version management
@@ -119,8 +129,6 @@ brew "ripgrep"
 brew "selenium-server"
 # 7-Zip is a file archiver with a high compression ratio
 brew "sevenzip"
-# Cross-shell prompt for astronauts
-brew "starship"
 # TOML toolkit written in Rust
 brew "taplo"
 # Tool Command Language
@@ -139,8 +147,6 @@ brew "zlib"
 brew "zoxide"
 # The AI coding agent built for the terminal.
 brew "anomalyco/tap/opencode"
-# A tiling window manager for macOS based on binary space partitioning.
-brew "asmvik/formulae/yabai"
 # Watcher for macOS 10.14+ light/dark mode changes
 brew "cormacrelf/tap/dark-notify"
 # A window border system for macOS
