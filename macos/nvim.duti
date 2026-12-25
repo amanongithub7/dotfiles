@@ -1,0 +1,48 @@
+# Neovim (Ghostty wrapper) — default handler for text and code files.
+# Applied with:  duti ~/dotfiles/macos/nvim.duti
+# If a few extensions still show their old app afterwards, run it a second
+# time; LaunchServices can drop some rapid-fire updates in a single pass.
+#
+# The dyn.* UTIs below are machine-specific (generated because no installed
+# app declares those extensions). If a new app claims one of jsx/cjs/go/rs/
+# conf/vue/svelte, re-resolve it and update this file:
+#     : > t.<ext> && mdls -name kMDItemContentType t.<ext>
+
+com.aman.nvim	public.plain-text	all
+com.aman.nvim	net.daringfireball.markdown	all
+com.aman.nvim	public.json	all
+com.aman.nvim	com.netscape.javascript-source	all
+com.aman.nvim	com.microsoft.typescript	all
+com.aman.nvim	public.python-script	all
+com.aman.nvim	public.shell-script	all
+com.aman.nvim	public.bash-script	all
+com.aman.nvim	public.zsh-script	all
+com.aman.nvim	public.toml	all
+com.aman.nvim	public.yaml	all
+com.aman.nvim	public.c-source	all
+com.aman.nvim	public.c-header	all
+com.aman.nvim	public.c-plus-plus-source	all
+com.aman.nvim	public.c-plus-plus-header	all
+com.aman.nvim	com.apple.rez-source	all
+com.aman.nvim	org.tug.tex	all
+com.aman.nvim	public.css	all
+com.aman.nvim	public.html	all
+com.aman.nvim	public.comma-separated-values-text	all
+com.aman.nvim	com.microsoft.ini	all
+com.aman.nvim	public.xml	all
+com.aman.nvim	public.ruby-script	all
+com.aman.nvim	public.perl-script	all
+com.aman.nvim	public.php-script	all
+com.aman.nvim	org.iso.sql	all
+com.aman.nvim	dyn.ah62d4rv4ge80y652	all
+com.aman.nvim	dyn.ah62d4rv4ge80g4xx	all
+com.aman.nvim	dyn.ah62d4rv4ge80s52	all
+com.aman.nvim	dyn.ah62d4rv4ge81e62	all
+com.aman.nvim	dyn.ah62d4rv4ge80g55sq2	all
+com.aman.nvim	dyn.ah62d4rv4ge81q7pf	all
+com.aman.nvim	dyn.ah62d4rv4ge81g7xfrv4gn	all
+
+# Exclusions — keep these with their dedicated apps (not Neovim).
+org.libreoffice.script	org.openxmlformats.wordprocessingml.document	all
+org.libreoffice.script	org.openxmlformats.presentationml.presentation	all
+info.sioyek.sioyek	com.adobe.pdf	all
