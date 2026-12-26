@@ -33,6 +33,14 @@ return {
       -- with a dot (`org.utils/fs.lua:464-473`), so it stays out of the agenda,
       -- search and the kanban board while remaining inside org_directory.
       default_notes_file = "~/org/.config/refile.org",
+      -- Global TODO keyword set, in Emacs `org-todo-keywords` syntax. A file
+      -- that declares its own `#+TODO:`/`#+SEQ_TODO:`/`#+TYP_TODO:` line
+      -- overrides this one; every file that does not gets these seven states,
+      -- because the parser falls back to this option (lua/org/parser.lua:1087).
+      -- `(x)` are the fast-selection keys (`C-c C-t`, <leader>oS); everything
+      -- after the `|` is a done state, so the kanban treats DONE and CANCELLED
+      -- as done columns. No `!`/`@` flags, so a state change logs nothing yet.
+      todo_keywords = { "TODO(t) NEXT(n) FOCUS(f) BLOCKED(b) WAITING(w) | DONE(d) CANCELLED(c)" },
       mappings = {
         -- The plugin prefixes every description with "org: " and appends hints
         -- such as "(count: 4 go to target, 16 last stored, 1 ask date)".
@@ -41,8 +49,26 @@ return {
         short_desc = true,
       },
       -- Kanban board of the agenda files: `:Org kanban`, or <leader>oVk.
-      -- `columns = {}` (the default) means one column per TODO keyword.
-      extensions = { kanban = {} },
+      -- Five columns rather than the default one-per-keyword, because seven
+      -- keyword columns do not fit a 0.94-wide float. A card moved into a
+      -- column takes that column's first keyword its file knows (so Doing
+      -- sets NEXT, FOCUS needs `choose_keyword` or a manual state change);
+      -- `wip` turns the header counter into `count/limit` and colours it when
+      -- the column is over. show_done keeps DONE and CANCELLED visible.
+      extensions = {
+        kanban = {
+          columns = {
+            "TODO",
+            { "NEXT", "FOCUS", name = "Doing", wip = 3 },
+            { "BLOCKED", "WAITING", name = "Waiting" },
+            "DONE",
+            "CANCELLED",
+          },
+          show_done = true,
+          source = "agenda",
+          sort = "priority",
+        },
+      },
       -- `mappings.prefix` stays at its default <leader>o: opencode vacated the
       -- namespace (lua/plugins/opencode.lua sets keymap_prefix = "<leader>ao"),
       -- which is what the <leader>a reorganisation was for. Thus:
