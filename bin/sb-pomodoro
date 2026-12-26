@@ -1,0 +1,22 @@
+#!/bin/sh
+# sb-pomodoro <toggle|restart|skip|reset> — signal simple-bar's pomodoro widget.
+#
+# Writes a one-line JSON command that the pomodoro widget polls from
+# ~/.simplebar-pomodoro-command. Bind in AeroSpace (see
+# ~/dotfiles/aerospace/.aerospace.toml):
+#
+#   cmd-alt-t = 'exec-and-forget "$HOME/.local/bin/sb-pomodoro" toggle'
+#   cmd-alt-s = 'exec-and-forget "$HOME/.local/bin/sb-pomodoro" skip'
+#   cmd-alt-r = 'exec-and-forget "$HOME/.local/bin/sb-pomodoro" reset'
+set -eu
+
+action="${1:?usage: sb-pomodoro toggle|restart|skip|reset}"
+case "$action" in
+  toggle|restart|skip|reset) ;;
+  *) echo "sb-pomodoro: unknown action '$action'" >&2; exit 1 ;;
+esac
+
+# Unix seconds plus this shell's PID make a unique, monotonic-ish id the widget
+# uses to skip a command it has already applied.
+id="$(/bin/date +%s)$$"
+printf '{"id":%s,"action":"%s"}\n' "$id" "$action" > "$HOME/.simplebar-pomodoro-command"

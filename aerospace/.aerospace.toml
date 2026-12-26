@@ -246,6 +246,14 @@ on-mode-changed = []
     # See: https://nikitabobko.github.io/AeroSpace/commands#mode
     alt-shift-semicolon = 'mode service'
 
+    # Pomodoro timer in simple-bar, driven without the mouse. These write a
+    # one-line command the widget polls (~/.simplebar-pomodoro-command); see
+    # ~/.local/bin/sb-pomodoro. cmd-alt (⌘⌥) is used because alt alone is
+    # saturated by the workspace and focus bindings above.
+    cmd-alt-t = 'exec-and-forget "$HOME/.local/bin/sb-pomodoro" toggle'
+    cmd-alt-s = 'exec-and-forget "$HOME/.local/bin/sb-pomodoro" skip'
+    cmd-alt-r = 'exec-and-forget "$HOME/.local/bin/sb-pomodoro" reset'
+
 # 'service' binding mode declaration.
 # See: https://nikitabobko.github.io/AeroSpace/guide#binding-modes
 [mode.service.binding]
